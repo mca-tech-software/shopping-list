@@ -1,7 +1,7 @@
 {
   "name": "Shopping List",
   "short_name": "Shopping List",
-  "description": "Pantry inventory with dual thresholds, dinner planner, monthly meal calendar, and store shopping lists.",
+  "description": "Pantry inventory with dual thresholds, meal planner, collapsible week/month calendar, seasonal themes, and store shopping lists.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

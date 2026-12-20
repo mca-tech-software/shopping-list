@@ -7,14 +7,19 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Shopping List" />
   <meta name="theme-color" content="#1b4332" />
-  <meta id="app-version-meta" name="app-version" content="2" />
-  <title id="app-title" data-app-version="2">Shopping List — Pantry, Dinners &amp; Calendar</title>
+  <meta id="app-version-meta" name="app-version" content="4" />
+  <title id="app-title" data-app-version="4">Shopping List — Pantry, Dinners &amp; Calendar</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
+  <!-- SheetJS for optional in-app Excel (.xlsx) import -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 </head>
-<body data-app-version="2">
+<body data-app-version="4">
+  <!-- Seasonal Background Effects Layer -->
+  <div id="seasonalLayer" class="seasonal-layer" aria-hidden="true"></div>
+
   <div class="app-shell">
     <!-- Top Header -->
     <header class="app-header">
@@ -28,7 +33,7 @@
       <div class="header-actions">
         <button id="checkUpdateBtn" class="icon-btn" title="Check GitHub for App Update" aria-label="Check for Update">🔄</button>
         <button id="themeToggleBtn" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Dark/Light Theme">🌙</button>
-        <button id="settingsBtn" class="icon-btn" title="Backup, Restore &amp; Data Settings" aria-label="Settings">⚙️</button>
+        <button id="settingsBtn" class="icon-btn" title="Settings, Backgrounds, Import &amp; Backup" aria-label="Settings">⚙️</button>
       </div>
     </header>
 
@@ -53,7 +58,7 @@
       </button>
       <button class="tab-btn" data-tab="dinners" role="tab" aria-selected="false">
         <span class="tab-icon">🍽️</span>
-        <span class="tab-label">Dinners</span>
+        <span class="tab-label">Meals</span>
       </button>
       <button class="tab-btn" data-tab="calendar" role="tab" aria-selected="false">
         <span class="tab-icon">📅</span>
@@ -73,7 +78,7 @@
         <div class="panel-header">
           <div>
             <h2>Food Inventory</h2>
-            <p class="panel-desc">Track stock levels and dual-threshold alerts (Warning &amp; Buy Now).</p>
+            <p class="panel-desc">Track stock levels with dual-threshold alerts (Warning &amp; Buy Now).</p>
           </div>
           <button id="addInventoryBtn" class="btn btn-primary">+ Add Food Item</button>
         </div>
@@ -114,34 +119,44 @@
         <div id="inventoryList" class="card-grid"></div>
       </section>
 
-      <!-- TAB 2: DINNERS -->
+      <!-- TAB 2: MEALS / DINNERS -->
       <section id="tab-dinners" class="tab-panel">
         <div class="panel-header">
           <div>
-            <h2>Dinner Recipes &amp; Meals</h2>
-            <p class="panel-desc">Build dinners using pull-down selections from your inventory items.</p>
+            <h2>Meals &amp; Dinners</h2>
+            <p class="panel-desc">Organize dinners, lunches, potential, and occasional meals. Link ingredients when ready.</p>
           </div>
-          <button id="addDinnerBtn" class="btn btn-primary">+ Create Dinner</button>
+          <button id="addDinnerBtn" class="btn btn-primary">+ Create Meal</button>
         </div>
 
-        <div class="filter-bar">
-          <input type="search" id="dinnerSearchInput" class="input-field" placeholder="Search saved dinners..." />
+        <div class="filter-bar filter-bar-2">
+          <input type="search" id="dinnerSearchInput" class="input-field" placeholder="Search saved meals..." />
+          <select id="mealTypeFilter" class="select-field">
+            <option value="ALL">All Meal Types</option>
+            <option value="Dinner">Dinner</option>
+            <option value="Lunch">Lunch</option>
+            <option value="Potential">Potential Dinners</option>
+            <option value="Occasionally">Occasionally</option>
+          </select>
         </div>
 
         <div id="dinnersList" class="card-grid"></div>
       </section>
 
-      <!-- TAB 3: CALENDAR -->
+      <!-- TAB 3: COLLAPSIBLE CALENDAR (CURRENT WEEK DEFAULT / FULL MONTH TOGGLE) -->
       <section id="tab-calendar" class="tab-panel">
         <div class="panel-header">
           <div>
-            <h2>Monthly Dinner Calendar</h2>
-            <p class="panel-desc">Assign dinners to days and mark them cooked to deduct inventory automatically.</p>
+            <h2>Meal Calendar</h2>
+            <p class="panel-desc">Showing current week by default. Tap any day to plan, swap, add notes, or deduct inventory.</p>
           </div>
-          <div class="month-nav">
-            <button id="prevMonthBtn" class="btn btn-secondary" aria-label="Previous Month">&larr;</button>
-            <span id="calendarMonthLabel" class="month-title">December 2026</span>
-            <button id="nextMonthBtn" class="btn btn-secondary" aria-label="Next Month">&rarr;</button>
+          <div class="calendar-controls">
+            <div class="month-nav">
+              <button id="prevCalBtn" class="btn btn-secondary" aria-label="Previous">&larr;</button>
+              <span id="calendarLabel" class="month-title">This Week</span>
+              <button id="nextCalBtn" class="btn btn-secondary" aria-label="Next">&rarr;</button>
+            </div>
+            <button id="toggleCalendarViewBtn" class="btn btn-primary">Show Full Month</button>
           </div>
         </div>
 
@@ -169,7 +184,7 @@
           <button class="store-pill" data-store="Trader Joe's">Trader Joe's</button>
           <button class="store-pill" data-store="Walmart">Walmart</button>
           <button class="store-pill" data-store="Fred Meyer">Fred Meyer</button>
-          <button class="store-pill" data-store="Costco">Costco</button>
+          <button class="store-pill" data-store="Costco">Costco</option>
         </div>
 
         <div id="shoppingListContainer" class="shopping-sections"></div>
@@ -177,7 +192,7 @@
     </main>
 
     <footer class="app-footer">
-      <span id="appVersionFooter" data-app-version="2">Shopping List PWA &bull; v2 &bull; GitHub Pages Ready</span>
+      <span id="appVersionFooter" data-app-version="4">Shopping List PWA &bull; v4 &bull; GitHub Pages Ready</span>
     </footer>
   </div>
 
@@ -219,12 +234,22 @@
         </div>
         <div class="form-grid-2">
           <div class="form-row">
-            <label>Current Quantity *</label>
+            <label>Package Size (e.g., 4 lb pack, 24 oz jar)</label>
+            <input type="text" id="invPkgSize" class="input-field" placeholder="e.g., 24 oz jar" value="" />
+          </div>
+          <div class="form-row">
+            <label>Servings per Package *</label>
+            <input type="number" id="invServingsPerPkg" class="input-field" step="0.25" min="0.25" required value="4" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label>Current Servings Left *</label>
             <input type="number" id="invQty" class="input-field" step="0.25" min="0" required value="4" />
           </div>
           <div class="form-row">
             <label>Unit *</label>
-            <input type="text" id="invUnit" class="input-field" required placeholder="lbs, oz, bags, cans, cups" value="lbs" />
+            <input type="text" id="invUnit" class="input-field" required placeholder="servings" value="servings" />
           </div>
         </div>
         <div class="threshold-box">
@@ -252,61 +277,77 @@
     </div>
   </div>
 
-  <!-- MODAL: CREATE / EDIT DINNER -->
+  <!-- MODAL: CREATE / EDIT MEAL -->
   <div id="dinnerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card modal-lg">
       <div class="modal-header">
-        <h3 id="dinnerModalTitle">Create Dinner</h3>
+        <h3 id="dinnerModalTitle">Create Meal</h3>
         <button class="close-modal-btn" data-close="dinnerModal">&times;</button>
       </div>
       <form id="dinnerForm" class="modal-body">
         <input type="hidden" id="dinnerId" />
-        <div class="form-row">
-          <label>Dinner Name *</label>
-          <input type="text" id="dinnerName" class="input-field" required placeholder="e.g., Herb Chicken with Jasmine Rice &amp; Romaine" />
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label>Meal Name *</label>
+            <input type="text" id="dinnerName" class="input-field" required placeholder="e.g., Herb Chicken with Jasmine Rice" />
+          </div>
+          <div class="form-row">
+            <label>Meal Type</label>
+            <select id="dinnerType" class="select-field">
+              <option value="Dinner">Dinner</option>
+              <option value="Lunch">Lunch</option>
+              <option value="Potential">Potential Dinners</option>
+              <option value="Occasionally">Occasionally</option>
+            </select>
+          </div>
         </div>
         <div class="form-row">
           <label>Notes / Prep Details (Optional)</label>
-          <input type="text" id="dinnerNotes" class="input-field" placeholder="e.g., 375°F for 25 mins, serve with avocado oil dressing" />
+          <input type="text" id="dinnerNotes" class="input-field" placeholder="Optional notes or reminders" />
         </div>
 
         <div class="ingredients-builder">
           <div class="builder-header">
-            <label>Dinner Ingredients (Pull from Inventory)</label>
+            <label>Ingredients (Optional — Link from Inventory)</label>
             <button type="button" id="addIngredientRowBtn" class="btn btn-sm btn-secondary">+ Add Ingredient</button>
           </div>
           <div id="ingredientRowsContainer" class="ingredient-rows"></div>
+          <p class="panel-desc" style="margin-top:0.4rem;">You can leave ingredients blank for now and link or import them later.</p>
         </div>
 
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" data-close="dinnerModal">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Dinner</button>
+          <button type="submit" class="btn btn-primary">Save Meal</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- MODAL: DAY PLANNER (ASSIGN & COOK DINNER) -->
+  <!-- MODAL: DAY PLANNER (ASSIGN, SWAP, NOTES, COOK & AUTO-REFUND) -->
   <div id="dayModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="dayModalTitle">Plan Dinner for Date</h3>
+        <h3 id="dayModalTitle">Plan Meal for Date</h3>
         <button class="close-modal-btn" data-close="dayModal">&times;</button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="selectedDateKey" />
         <div class="form-row">
-          <label>Select Dinner from Your Menu</label>
+          <label>Select Meal from Your Menu</label>
           <select id="dayDinnerSelect" class="select-field"></select>
+        </div>
+        <div class="form-row">
+          <label>Day Note (Optional)</label>
+          <input type="text" id="dayNoteInput" class="input-field" placeholder="e.g., Dinner with friends" />
         </div>
         <div id="dayDinnerPreview" class="day-preview-box hidden"></div>
         <div id="dayStatusBanner" class="status-banner hidden"></div>
 
         <div class="day-actions-stack">
-          <button type="button" id="saveDayPlanBtn" class="btn btn-secondary full-width">Save Dinner to Calendar</button>
-          <button type="button" id="makeDinnerDeductBtn" class="btn btn-primary full-width">🍳 Make Dinner &amp; Deduct Inventory</button>
+          <button type="button" id="saveDayPlanBtn" class="btn btn-secondary full-width">Save / Swap Meal on Calendar</button>
+          <button type="button" id="makeDinnerDeductBtn" class="btn btn-primary full-width">🍳 Make Meal &amp; Deduct Inventory</button>
           <button type="button" id="refundDinnerBtn" class="btn btn-secondary full-width hidden">↩️ Un-Mark Cooked &amp; Refund Inventory</button>
-          <button type="button" id="clearDayPlanBtn" class="btn btn-danger-outline full-width">Remove Dinner from This Day</button>
+          <button type="button" id="clearDayPlanBtn" class="btn btn-danger-outline full-width">Remove Meal from This Day</button>
         </div>
       </div>
     </div>
@@ -347,19 +388,50 @@
     </div>
   </div>
 
-  <!-- MODAL: SETTINGS & BACKUP -->
+  <!-- MODAL: SETTINGS, BACKGROUNDS, EXCEL IMPORT & BACKUP -->
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Settings, Stores &amp; Backup</h3>
+        <h3>Settings, Themes &amp; Import</h3>
         <button class="close-modal-btn" data-close="settingsModal">&times;</button>
       </div>
       <div class="modal-body">
         <div class="settings-section">
           <h4>GitHub Updates</h4>
-          <p class="panel-desc">Installed version: <strong id="settingsInstalledVersion">v2</strong>. Checks live <code>index.html</code> on GitHub and updates in-app.</p>
+          <p class="panel-desc">Installed version: <strong id="settingsInstalledVersion">v4</strong>. Checks live <code>index.html</code> on GitHub and updates in-app.</p>
           <div style="margin-top:0.5rem;">
             <button type="button" id="settingsCheckUpdateBtn" class="btn btn-secondary">🔄 Check for Update Now</button>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="settings-section">
+          <h4>Background Theme</h4>
+          <p class="panel-desc">Customize the look with seasonal or calm themes.</p>
+          <select id="bgThemeSelect" class="select-field" style="margin-top:0.4rem;">
+            <option value="classic">Classic Pantry (Default)</option>
+            <option value="dark">Dark Mode</option>
+            <option value="christmas">Christmas / Winter (Falling Snow)</option>
+            <option value="autumn">Autumn Leaves</option>
+            <option value="spring">Spring Garden</option>
+            <option value="ocean">Ocean / Coastal</option>
+          </select>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="settings-section">
+          <h4>Excel Import (<code>WeeklyDinnerList.xlsx</code>)</h4>
+          <p class="panel-desc">Imports dated meals, day notes, dinners, lunches, potential, and occasional meals with empty ingredient slots ready for later.</p>
+          <div style="margin-top:0.5rem;">
+            <div class="form-grid-2">
+            <button type="button" id="exportXlsxBtn" class="btn btn-primary">📤 Export Excel (.xlsx)</button>
+            <label class="btn btn-secondary file-upload-label">
+              📊 Import Excel (.xlsx)
+              <input type="file" id="importXlsxInput" accept=".xlsx,.xls" hidden />
+            </label>
+          </div>
           </div>
         </div>
 
@@ -379,7 +451,7 @@
 
         <div class="settings-section">
           <h4>JSON Backup &amp; Restore</h4>
-          <p class="panel-desc">Export your inventory, dinners, calendar, and shopping lists to move between iPad and phone.</p>
+          <p class="panel-desc">Export or restore your full app data (or load <code>weekly-dinner-import-v3.json</code>).</p>
           <div class="form-grid-2">
             <button type="button" id="exportJsonBtn" class="btn btn-primary">⬇️ Export JSON Backup</button>
             <label class="btn btn-secondary file-upload-label">
@@ -388,13 +460,23 @@
             </label>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
 
-        <hr class="divider" />
-
-        <div class="settings-section">
-          <h4>Sample Starter Data</h4>
-          <p class="panel-desc">Reset or reload starter food items and sample dinners to test the workflow.</p>
-          <button type="button" id="resetSampleDataBtn" class="btn btn-danger-outline">Reset to Starter Pantry &amp; Dinners</button>
+  <!-- MODAL: EXCEL IMPORT MERGE / REPLACE CHOICE -->
+  <div id="importChoiceModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Choose Import Mode</h3>
+        <button class="close-modal-btn" data-close="importChoiceModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="import-choice-box" id="importPreviewSummary">Ready to import Excel data.</div>
+        <div class="day-actions-stack">
+          <button type="button" id="importMergeBtn" class="btn btn-primary full-width">Merge with Current Items (Recommended)</button>
+          <button type="button" id="importReplaceBtn" class="btn btn-danger-outline full-width">Replace All Existing Data</button>
+          <button type="button" class="btn btn-secondary full-width" data-close="importChoiceModal">Cancel</button>
         </div>
       </div>
     </div>

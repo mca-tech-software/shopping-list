@@ -1,4 +1,4 @@
-/* Shopping List PWA - v2 */
+/* Shopping List PWA - v4 */
 :root {
   --bg-page: #f5f3ed;
   --bg-card: #ffffff;
@@ -926,4 +926,118 @@ body.dark-mode .update-banner {
   background: rgba(0, 0, 0, 0.08);
   color: inherit;
   border-color: rgba(0, 0, 0, 0.2);
+}
+
+/* v3 Enhancements: Seasonal Themes, Collapsible Calendar, Meal Types */
+.filter-bar-2 {
+  grid-template-columns: 2fr 1fr;
+}
+
+.calendar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.meal-type-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.cal-note-text {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 0.2rem;
+  font-style: italic;
+}
+
+/* Seasonal Background Layer */
+.seasonal-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.app-shell {
+  position: relative;
+  z-index: 1;
+}
+
+.fall-particle {
+  position: absolute;
+  top: -40px;
+  user-select: none;
+  animation: fallDown linear infinite;
+  opacity: 0.78;
+}
+
+@keyframes fallDown {
+  0% { transform: translateY(-40px) rotate(0deg); }
+  100% { transform: translateY(110vh) rotate(360deg); }
+}
+
+/* Theme Variations */
+body.theme-christmas {
+  --bg-page: #f0f7f4;
+  --primary: #14532d;
+  --primary-hover: #166534;
+  --accent: #b91c1c;
+  --bg-subtle: #e2eee8;
+}
+body.theme-christmas .app-header {
+  background: linear-gradient(135deg, #14532d, #7f1d1d);
+}
+
+body.theme-autumn {
+  --bg-page: #fdf6ec;
+  --primary: #9a3412;
+  --primary-hover: #c2410c;
+  --accent: #d97706;
+  --bg-subtle: #f5e6d3;
+}
+body.theme-autumn .app-header {
+  background: linear-gradient(135deg, #7c2d12, #b45309);
+}
+
+body.theme-spring {
+  --bg-page: #f2fbf4;
+  --primary: #15803d;
+  --primary-hover: #16a34a;
+  --accent: #ec4899;
+  --bg-subtle: #e3f6e8;
+}
+body.theme-spring .app-header {
+  background: linear-gradient(135deg, #166534, #0d9488);
+}
+
+body.theme-ocean {
+  --bg-page: #eff6ff;
+  --primary: #1e40af;
+  --primary-hover: #1d4ed8;
+  --accent: #0284c7;
+  --bg-subtle: #dbeafe;
+}
+body.theme-ocean .app-header {
+  background: linear-gradient(135deg, #1e3a8a, #0369a1);
+}
+
+.pkg-badge {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  display: block;
+  margin-top: 0.15rem;
+}
+.import-choice-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 0.85rem;
 }
