@@ -7,27 +7,24 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Shopping List" />
   <meta name="theme-color" content="#1b4332" />
-  <meta id="app-version-meta" name="app-version" content="4" />
-  <title id="app-title" data-app-version="4">Shopping List — Pantry, Dinners &amp; Calendar</title>
+  <meta id="app-version-meta" name="app-version" content="5" />
+  <title id="app-title" data-app-version="5">Shopping List — Pantry, Dinners &amp; Calendar</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
-  <!-- SheetJS for optional in-app Excel (.xlsx) import -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 </head>
-<body data-app-version="4">
-  <!-- Seasonal Background Effects Layer -->
+<body data-app-version="5">
   <div id="seasonalLayer" class="seasonal-layer" aria-hidden="true"></div>
 
   <div class="app-shell">
-    <!-- Top Header -->
     <header class="app-header">
       <div class="brand-area">
         <img src="icon-192.png" alt="Shopping List Icon" class="brand-logo" />
         <div>
           <h1>Shopping List</h1>
-          <span class="subtitle">Pantry Inventory &bull; Dinner Planner &bull; Store Lists</span>
+          <span class="subtitle">Pantry Inventory &bull; Meal Planner &bull; Store Lists</span>
         </div>
       </div>
       <div class="header-actions">
@@ -37,7 +34,6 @@
       </div>
     </header>
 
-    <!-- Automatic GitHub Update Banner -->
     <div id="updateBanner" class="update-banner hidden" role="region" aria-label="App Update Available">
       <div class="update-banner-text">
         <span class="update-badge">Update Available</span>
@@ -49,7 +45,6 @@
       </div>
     </div>
 
-    <!-- Main Navigation Tabs -->
     <nav class="tab-bar" role="tablist">
       <button class="tab-btn active" data-tab="inventory" role="tab" aria-selected="true">
         <span class="tab-icon">🥫</span>
@@ -71,14 +66,13 @@
       </button>
     </nav>
 
-    <!-- Main Content Viewport -->
     <main class="app-main">
-      <!-- TAB 1: INVENTORY -->
+      <!-- TAB 1: INVENTORY (COLLAPSIBLE GROUPS: URGENT -> WARNING -> WELL-STOCKED) -->
       <section id="tab-inventory" class="tab-panel active">
         <div class="panel-header">
           <div>
             <h2>Food Inventory</h2>
-            <p class="panel-desc">Track stock levels with dual-threshold alerts (Warning &amp; Buy Now).</p>
+            <p class="panel-desc">Collapsible sections ordered Urgent &rarr; Warning &rarr; Well-Stocked.</p>
           </div>
           <button id="addInventoryBtn" class="btn btn-primary">+ Add Food Item</button>
         </div>
@@ -104,27 +98,21 @@
           </select>
           <select id="invStatusFilter" class="select-field">
             <option value="ALL">All Stock Levels</option>
-            <option value="CRITICAL">🔴 Buy Right Away</option>
-            <option value="WARNING">🟡 Running Low</option>
-            <option value="GOOD">🟢 In Stock</option>
+            <option value="CRITICAL">🔴 Urgent</option>
+            <option value="WARNING">🟡 Warning</option>
+            <option value="GOOD">🟢 Well-Stocked</option>
           </select>
         </div>
 
-        <div class="legend-strip">
-          <span class="legend-pill status-good">🟢 Well Stocked</span>
-          <span class="legend-pill status-warning">🟡 Warning (Running Low)</span>
-          <span class="legend-pill status-critical">🔴 Urgent (Need Right Away)</span>
-        </div>
-
-        <div id="inventoryList" class="card-grid"></div>
+        <div id="inventorySections" class="collapsible-stack"></div>
       </section>
 
-      <!-- TAB 2: MEALS / DINNERS -->
+      <!-- TAB 2: MEALS (COLLAPSIBLE LIST WITH READINESS TILES) -->
       <section id="tab-dinners" class="tab-panel">
         <div class="panel-header">
           <div>
             <h2>Meals &amp; Dinners</h2>
-            <p class="panel-desc">Organize dinners, lunches, potential, and occasional meals. Link ingredients when ready.</p>
+            <p class="panel-desc">Collapsible meal list showing Missing, Low, or Ready to Make status on each tile.</p>
           </div>
           <button id="addDinnerBtn" class="btn btn-primary">+ Create Meal</button>
         </div>
@@ -140,15 +128,15 @@
           </select>
         </div>
 
-        <div id="dinnersList" class="card-grid"></div>
+        <div id="dinnersSections" class="collapsible-stack"></div>
       </section>
 
-      <!-- TAB 3: COLLAPSIBLE CALENDAR (CURRENT WEEK DEFAULT / FULL MONTH TOGGLE) -->
+      <!-- TAB 3: COLLAPSIBLE CALENDAR (COMPACT ABBREVIATIONS + COLOR CODING) -->
       <section id="tab-calendar" class="tab-panel">
         <div class="panel-header">
           <div>
             <h2>Meal Calendar</h2>
-            <p class="panel-desc">Showing current week by default. Tap any day to plan, swap, add notes, or deduct inventory.</p>
+            <p class="panel-desc">Compact color-coded codes for quick scanning. Tap any day for full meal &amp; notes.</p>
           </div>
           <div class="calendar-controls">
             <div class="month-nav">
@@ -166,12 +154,12 @@
         <div id="calendarGrid" class="calendar-grid"></div>
       </section>
 
-      <!-- TAB 4: SHOPPING LIST -->
+      <!-- TAB 4: SHOPPING LIST (COLLAPSIBLE STORE SECTIONS) -->
       <section id="tab-shopping" class="tab-panel">
         <div class="panel-header">
           <div>
             <h2>Store Shopping Lists</h2>
-            <p class="panel-desc">Auto-populated from low/urgent inventory plus manual store items.</p>
+            <p class="panel-desc">Collapsible store lists auto-populated from low/urgent inventory.</p>
           </div>
           <div class="header-btn-group">
             <button id="addManualShopBtn" class="btn btn-secondary">+ Add Extra Item</button>
@@ -184,15 +172,15 @@
           <button class="store-pill" data-store="Trader Joe's">Trader Joe's</button>
           <button class="store-pill" data-store="Walmart">Walmart</button>
           <button class="store-pill" data-store="Fred Meyer">Fred Meyer</button>
-          <button class="store-pill" data-store="Costco">Costco</option>
+          <button class="store-pill" data-store="Costco">Costco</button>
         </div>
 
-        <div id="shoppingListContainer" class="shopping-sections"></div>
+        <div id="shoppingListContainer" class="collapsible-stack"></div>
       </section>
     </main>
 
     <footer class="app-footer">
-      <span id="appVersionFooter" data-app-version="4">Shopping List PWA &bull; v4 &bull; GitHub Pages Ready</span>
+      <span id="appVersionFooter" data-app-version="5">Shopping List PWA &bull; v5 &bull; GitHub Pages Ready</span>
     </footer>
   </div>
 
@@ -234,8 +222,8 @@
         </div>
         <div class="form-grid-2">
           <div class="form-row">
-            <label>Package Size (e.g., 4 lb pack, 24 oz jar)</label>
-            <input type="text" id="invPkgSize" class="input-field" placeholder="e.g., 24 oz jar" value="" />
+            <label>Package Size (e.g., 24 oz jar)</label>
+            <input type="text" id="invPkgSize" class="input-field" placeholder="e.g., 24 oz jar" />
           </div>
           <div class="form-row">
             <label>Servings per Package *</label>
@@ -249,23 +237,23 @@
           </div>
           <div class="form-row">
             <label>Unit *</label>
-            <input type="text" id="invUnit" class="input-field" required placeholder="servings" value="servings" />
+            <input type="text" id="invUnit" class="input-field" required value="servings" />
           </div>
         </div>
         <div class="threshold-box">
           <div class="threshold-box-title">Alert Thresholds</div>
           <div class="form-grid-2">
             <div class="form-row">
-              <label class="label-warning">🟡 Warning Threshold (Running Low) &le;</label>
+              <label class="label-warning">🟡 Warning &le;</label>
               <input type="number" id="invWarnThreshold" class="input-field" step="0.25" min="0" required value="2" />
             </div>
             <div class="form-row">
-              <label class="label-critical">🔴 Urgent Threshold (Buy Right Away) &le;</label>
+              <label class="label-critical">🔴 Urgent &le;</label>
               <input type="number" id="invCritThreshold" class="input-field" step="0.25" min="0" required value="1" />
             </div>
           </div>
           <div class="form-row" style="margin-top:0.5rem;">
-            <label>Default Restock Amount (when purchased)</label>
+            <label>Default Restock Amount</label>
             <input type="number" id="invRestockQty" class="input-field" step="0.25" min="0.25" required value="4" />
           </div>
         </div>
@@ -289,7 +277,7 @@
         <div class="form-grid-2">
           <div class="form-row">
             <label>Meal Name *</label>
-            <input type="text" id="dinnerName" class="input-field" required placeholder="e.g., Herb Chicken with Jasmine Rice" />
+            <input type="text" id="dinnerName" class="input-field" required />
           </div>
           <div class="form-row">
             <label>Meal Type</label>
@@ -301,18 +289,23 @@
             </select>
           </div>
         </div>
-        <div class="form-row">
-          <label>Notes / Prep Details (Optional)</label>
-          <input type="text" id="dinnerNotes" class="input-field" placeholder="Optional notes or reminders" />
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label>Calendar Code (Optional, 2–4 letters)</label>
+            <input type="text" id="dinnerCode" class="input-field" maxlength="4" placeholder="Auto initials if blank" />
+          </div>
+          <div class="form-row">
+            <label>Notes (Optional)</label>
+            <input type="text" id="dinnerNotes" class="input-field" />
+          </div>
         </div>
 
         <div class="ingredients-builder">
           <div class="builder-header">
-            <label>Ingredients (Optional — Link from Inventory)</label>
+            <label>Ingredients (Link from Inventory)</label>
             <button type="button" id="addIngredientRowBtn" class="btn btn-sm btn-secondary">+ Add Ingredient</button>
           </div>
           <div id="ingredientRowsContainer" class="ingredient-rows"></div>
-          <p class="panel-desc" style="margin-top:0.4rem;">You can leave ingredients blank for now and link or import them later.</p>
         </div>
 
         <div class="modal-footer">
@@ -323,7 +316,7 @@
     </div>
   </div>
 
-  <!-- MODAL: DAY PLANNER (ASSIGN, SWAP, NOTES, COOK & AUTO-REFUND) -->
+  <!-- MODAL: DAY PLANNER -->
   <div id="dayModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
@@ -353,7 +346,7 @@
     </div>
   </div>
 
-  <!-- MODAL: ADD MANUAL SHOPPING ITEM -->
+  <!-- MODAL: MANUAL SHOPPING ITEM -->
   <div id="manualShopModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
@@ -363,21 +356,16 @@
       <form id="manualShopForm" class="modal-body">
         <div class="form-row">
           <label>Item Name *</label>
-          <input type="text" id="manualItemName" class="input-field" required placeholder="e.g., Paper Towels or Organic Blueberries" />
+          <input type="text" id="manualItemName" class="input-field" required />
         </div>
         <div class="form-grid-2">
           <div class="form-row">
             <label>Store *</label>
-            <select id="manualItemStore" class="select-field">
-              <option value="Trader Joe's">Trader Joe's</option>
-              <option value="Walmart">Walmart</option>
-              <option value="Fred Meyer">Fred Meyer</option>
-              <option value="Costco">Costco</option>
-            </select>
+            <select id="manualItemStore" class="select-field"></select>
           </div>
           <div class="form-row">
             <label>Quantity / Note</label>
-            <input type="text" id="manualItemQty" class="input-field" placeholder="e.g., 2 packs" value="1" />
+            <input type="text" id="manualItemQty" class="input-field" value="1" />
           </div>
         </div>
         <div class="modal-footer">
@@ -388,7 +376,7 @@
     </div>
   </div>
 
-  <!-- MODAL: SETTINGS, BACKGROUNDS, EXCEL IMPORT & BACKUP -->
+  <!-- MODAL: SETTINGS (WITH COLLAPSIBLE ABBREVIATIONS LEGEND) -->
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
@@ -398,7 +386,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h4>GitHub Updates</h4>
-          <p class="panel-desc">Installed version: <strong id="settingsInstalledVersion">v4</strong>. Checks live <code>index.html</code> on GitHub and updates in-app.</p>
+          <p class="panel-desc">Installed version: <strong id="settingsInstalledVersion">v5</strong>.</p>
           <div style="margin-top:0.5rem;">
             <button type="button" id="settingsCheckUpdateBtn" class="btn btn-secondary">🔄 Check for Update Now</button>
           </div>
@@ -406,10 +394,20 @@
 
         <hr class="divider" />
 
+        <!-- Collapsible Abbreviations Legend (Collapsed by default) -->
+        <div class="collapsible-card">
+          <button type="button" class="collapse-header" id="abbrevLegendToggle" aria-expanded="false">
+            <span>📖 Calendar Abbreviations Legend</span>
+            <span id="abbrevCountBadge" class="count-pill">0</span>
+          </button>
+          <div id="abbrevLegendBody" class="collapse-body hidden"></div>
+        </div>
+
+        <hr class="divider" />
+
         <div class="settings-section">
           <h4>Background Theme</h4>
-          <p class="panel-desc">Customize the look with seasonal or calm themes.</p>
-          <select id="bgThemeSelect" class="select-field" style="margin-top:0.4rem;">
+          <select id="bgThemeSelect" class="select-field" style="margin-top:0.35rem;">
             <option value="classic">Classic Pantry (Default)</option>
             <option value="dark">Dark Mode</option>
             <option value="christmas">Christmas / Winter (Falling Snow)</option>
@@ -422,16 +420,13 @@
         <hr class="divider" />
 
         <div class="settings-section">
-          <h4>Excel Import (<code>WeeklyDinnerList.xlsx</code>)</h4>
-          <p class="panel-desc">Imports dated meals, day notes, dinners, lunches, potential, and occasional meals with empty ingredient slots ready for later.</p>
-          <div style="margin-top:0.5rem;">
-            <div class="form-grid-2">
+          <h4>Excel (.xlsx) Import &amp; Export</h4>
+          <div class="form-grid-2" style="margin-top:0.4rem;">
             <button type="button" id="exportXlsxBtn" class="btn btn-primary">📤 Export Excel (.xlsx)</button>
             <label class="btn btn-secondary file-upload-label">
               📊 Import Excel (.xlsx)
               <input type="file" id="importXlsxInput" accept=".xlsx,.xls" hidden />
             </label>
-          </div>
           </div>
         </div>
 
@@ -439,7 +434,6 @@
 
         <div class="settings-section">
           <h4>Manage Stores</h4>
-          <p class="panel-desc">Add custom grocery stores alongside Trader Joe's, Walmart, Fred Meyer, and Costco.</p>
           <div class="inline-add-group">
             <input type="text" id="newStoreInput" class="input-field" placeholder="New store name..." />
             <button type="button" id="addStoreBtn" class="btn btn-secondary">Add</button>
@@ -451,11 +445,10 @@
 
         <div class="settings-section">
           <h4>JSON Backup &amp; Restore</h4>
-          <p class="panel-desc">Export or restore your full app data (or load <code>weekly-dinner-import-v3.json</code>).</p>
-          <div class="form-grid-2">
-            <button type="button" id="exportJsonBtn" class="btn btn-primary">⬇️ Export JSON Backup</button>
+          <div class="form-grid-2" style="margin-top:0.4rem;">
+            <button type="button" id="exportJsonBtn" class="btn btn-primary">⬇️ Export JSON</button>
             <label class="btn btn-secondary file-upload-label">
-              ⬆️ Import JSON Backup
+              ⬆️ Import JSON
               <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
             </label>
           </div>
@@ -482,9 +475,7 @@
     </div>
   </div>
 
-  <!-- Toast Notification -->
   <div id="toast" class="toast hidden"></div>
-
   <script src="app.js"></script>
 </body>
 </html>

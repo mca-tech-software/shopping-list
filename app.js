@@ -1,6 +1,6 @@
-/* Shopping List PWA - v4 */
+/* Shopping List PWA - v5 */
 const STORAGE_KEY = 'shopping_list_pwa_v1';
-const APP_VERSION = '4';
+const APP_VERSION = '5';
 const DEFAULT_STORES = ["Trader Joe's", "Walmart", "Fred Meyer", "Costco"];
 
 let state = {
@@ -1319,4 +1319,342 @@ function commitXlsxImport(mode) {
   renderAll();
   closeModal('importChoiceModal');
   showToast(mode === 'replace' ? 'Replaced all data from Excel!' : 'Merged Excel data successfully!');
+}
+
+// ==========================================
+// v5 COLLAPSIBLE SECTIONS, MEAL TILES & CODES
+// ==========================================
+const collapseState = {
+  inv_CRITICAL: true,
+  inv_WARNING: true,
+  inv_GOOD: false,
+  meal_MISSING: true,
+  meal_LOW: true,
+  meal_READY: false,
+  abbrevLegend: false
+};
+const storeCollapseState = {};
+const expandedMealTiles = {};
+
+function getMealCode(meal) {
+  if (meal.code && meal.code.trim()) return meal.code.trim().toUpperCase().slice(0, 4);
+  const words = String(meal.name || '').replace(/[^a-zA-Z0-9 ]/g, '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'ML';
+  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
+  return words.slice(0, 3).map(w => w[0]).join('').toUpperCase();
+}
+
+function getMealReadiness(meal) {
+  const ings = meal.ingredients || [];
+  if (ings.length === 0) return { key: 'READY', label: 'Ready to Make', cls: 'readiness-ready' };
+  let missing = false;
+  let low = false;
+  ings.forEach(ing => {
+    const item = state.inventory.find(i => i.id === ing.itemId);
+    if (!item || item.qty < ing.amount) missing = true;
+    else if (getStockStatus(item) !== 'GOOD') low = true;
+  });
+  if (missing) return { key: 'MISSING', label: 'Missing Ingredients', cls: 'readiness-missing' };
+  if (low) return { key: 'LOW', label: 'Low on Ingredients', cls: 'readiness-low' };
+  return { key: 'READY', label: 'Ready to Make', cls: 'readiness-ready' };
+}
+
+// Override renderInventory with collapsible Urgent -> Warning -> Well-Stocked sections
+renderInventory = function() {
+  const search = document.getElementById('invSearchInput').value.trim().toLowerCase();
+  const cat = document.getElementById('invCategoryFilter').value;
+  const store = document.getElementById('invStoreFilter').value;
+  const statusFilter = document.getElementById('invStatusFilter').value;
+  const container = document.getElementById('inventorySections');
+
+  const filtered = state.inventory.filter(item => {
+    const st = getStockStatus(item);
+    if (search && !item.name.toLowerCase().includes(search)) return false;
+    if (cat !== 'ALL' && item.category !== cat) return false;
+    if (store !== 'ALL' && item.store !== store) return false;
+    if (statusFilter !== 'ALL' && st !== statusFilter) return false;
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="empty-state">No food items match your filters. Click <strong>+ Add Food Item</strong> or import your Excel file in <strong>Settings (⚙️)</strong>.</div>`;
+    return;
+  }
+
+  const groups = [
+    { key: 'CRITICAL', title: '🔴 Urgent (Buy Right Away)', hdrCls: 'urgent-hdr' },
+    { key: 'WARNING', title: '🟡 Warning (Running Low)', hdrCls: 'warning-hdr' },
+    { key: 'GOOD', title: '🟢 Well-Stocked', hdrCls: 'good-hdr' }
+  ];
+
+  container.innerHTML = groups.map(g => {
+    const items = filtered.filter(i => getStockStatus(i) === g.key).sort((a, b) => a.name.localeCompare(b.name));
+    if (items.length === 0) return '';
+    const stKey = 'inv_' + g.key;
+    const isOpen = !!collapseState[stKey];
+    const rowsHtml = items.map(item => `
+      <div class="compact-row status-${g.key.toLowerCase()}">
+        <div>
+          <strong>${escapeHtml(item.name)}</strong>
+          <div class="card-meta">${escapeHtml(item.category)} &bull; ${escapeHtml(item.store)}${item.pkgSize ? ` &bull; ${escapeHtml(item.pkgSize)}` : ''}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+          <span class="qty-readout">${formatNum(item.qty)} ${escapeHtml(item.unit)}</span>
+          <button class="step-btn" onclick="adjustQty('${item.id}', -1)">&minus;</button>
+          <button class="step-btn" onclick="adjustQty('${item.id}', 1)">+</button>
+          <button class="btn btn-sm btn-secondary" onclick="openInventoryModal('${item.id}')">Edit</button>
+        </div>
+      </div>
+    `).join('');
+
+    return `
+      <div class="collapsible-card">
+        <button type="button" class="collapse-header ${g.hdrCls}" onclick="toggleCollapseSection('${stKey}')">
+          <span>${g.title}</span>
+          <span class="count-pill">${items.length}</span>
+        </button>
+        <div class="collapse-body ${isOpen ? '' : 'hidden'}">${rowsHtml}</div>
+      </div>
+    `;
+  }).join('');
+};
+
+// Override renderDinners with collapsible readiness sections & selectable tiles
+renderDinners = function() {
+  const search = document.getElementById('dinnerSearchInput').value.trim().toLowerCase();
+  const typeFilter = document.getElementById('mealTypeFilter').value;
+  const container = document.getElementById('dinnersSections');
+
+  const filtered = state.dinners.filter(d => {
+    if (search && !d.name.toLowerCase().includes(search)) return false;
+    const mType = d.mealType || 'Dinner';
+    if (typeFilter !== 'ALL' && mType !== typeFilter) return false;
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="empty-state">No meals yet. Click <strong>+ Create Meal</strong> or import <code>WeeklyDinnerList.xlsx</code> in <strong>Settings (⚙️)</strong>.</div>`;
+    return;
+  }
+
+  const groups = [
+    { key: 'MISSING', title: '🔴 Missing Ingredients', hdrCls: 'urgent-hdr' },
+    { key: 'LOW', title: '🟡 Low on Ingredients', hdrCls: 'warning-hdr' },
+    { key: 'READY', title: '🟢 Ready to Make', hdrCls: 'good-hdr' }
+  ];
+
+  container.innerHTML = groups.map(g => {
+    const meals = filtered.filter(m => getMealReadiness(m).key === g.key).sort((a, b) => a.name.localeCompare(b.name));
+    if (meals.length === 0) return '';
+    const stKey = 'meal_' + g.key;
+    const isOpen = !!collapseState[stKey];
+
+    const tilesHtml = meals.map(meal => {
+      const r = getMealReadiness(meal);
+      const code = getMealCode(meal);
+      const expanded = !!expandedMealTiles[meal.id];
+      const ingLines = (meal.ingredients || []).map(ing => {
+        const inv = state.inventory.find(i => i.id === ing.itemId);
+        return inv
+          ? `<li>${escapeHtml(inv.name)}: need ${formatNum(ing.amount)} (have ${formatNum(inv.qty)})</li>`
+          : `<li>Missing inventory link (${ing.amount})</li>`;
+      }).join('');
+
+      return `
+        <div class="compact-row" style="cursor:pointer;" onclick="toggleMealTile('${meal.id}')">
+          <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
+            <span class="cal-code-pill cal-code-${(meal.mealType || 'dinner').toLowerCase()}" style="margin-top:0;">${escapeHtml(code)}</span>
+            <strong>${escapeHtml(meal.name)}</strong>
+            <span class="meal-type-pill">${escapeHtml(meal.mealType || 'Dinner')}</span>
+          </div>
+          <span class="readiness-badge ${r.cls}">${r.label}</span>
+          ${expanded ? `
+            <div class="meal-tile-details" onclick="event.stopPropagation();">
+              ${meal.notes ? `<div class="card-meta" style="margin-bottom:0.35rem;">${escapeHtml(meal.notes)}</div>` : ''}
+              <ul style="margin-left:1.1rem;margin-bottom:0.5rem;">${ingLines || '<li>No ingredients linked yet</li>'}</ul>
+              <div class="card-actions">
+                <button class="btn btn-sm btn-primary" onclick="quickCookDinner('${meal.id}')">🍳 Make Now</button>
+                <button class="btn btn-sm btn-secondary" onclick="openDinnerModal('${meal.id}')">Edit</button>
+                <button class="btn btn-sm btn-danger-outline" onclick="deleteDinner('${meal.id}')">Delete</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="collapsible-card">
+        <button type="button" class="collapse-header ${g.hdrCls}" onclick="toggleCollapseSection('${stKey}')">
+          <span>${g.title}</span>
+          <span class="count-pill">${meals.length}</span>
+        </button>
+        <div class="collapse-body ${isOpen ? '' : 'hidden'}">${tilesHtml}</div>
+      </div>
+    `;
+  }).join('');
+};
+
+// Compact color-coded calendar cells
+buildDayCellHtml = function(d, todayStr) {
+  const dateKey = toDateKey(d);
+  const plan = state.calendar[dateKey];
+  const dinner = plan ? state.dinners.find(x => x.id === plan.dinnerId) : null;
+  const isToday = dateKey === todayStr;
+  const code = dinner ? getMealCode(dinner) : '';
+  const typeCls = 'cal-code-' + ((dinner && dinner.mealType) || 'dinner').toLowerCase();
+
+  return `
+    <div class="cal-day ${isToday ? 'today' : ''}" onclick="openDayModal('${dateKey}')" title="${dinner ? escapeHtml(dinner.name) : ''}">
+      <div class="cal-day-num">${d.getDate()}</div>
+      ${dinner ? `<div class="cal-code-pill ${typeCls} ${plan.cooked ? 'cooked' : ''}">${plan.cooked ? '✅ ' : ''}${escapeHtml(code)}</div>` : ''}
+      ${plan && plan.note ? `<div class="cal-note-dot">📝 Note</div>` : ''}
+    </div>
+  `;
+};
+
+// Collapsible Shopping List store sections
+renderShoppingList = function() {
+  const container = document.getElementById('shoppingListContainer');
+  const storesToShow = activeStoreFilter === 'ALL' ? state.stores : [activeStoreFilter];
+  let totalRendered = 0;
+  let html = '';
+
+  storesToShow.forEach(storeName => {
+    const autoItems = state.inventory.filter(i => i.store === storeName && getStockStatus(i) !== 'GOOD');
+    const manualItems = state.manualShopping.filter(m => m.store === storeName);
+    if (autoItems.length === 0 && manualItems.length === 0) return;
+    totalRendered += autoItems.length + manualItems.length;
+
+    const key = 'store_' + storeName;
+    if (storeCollapseState[key] === undefined) storeCollapseState[key] = true;
+    const isOpen = !!storeCollapseState[key];
+
+    const autoHtml = autoItems.map(item => {
+      const isCrit = getStockStatus(item) === 'CRITICAL';
+      const checked = !!state.checkedAutoIds[item.id];
+      return `
+        <div class="shop-row ${isCrit ? 'status-critical' : 'status-warning'}">
+          <div class="shop-row-left">
+            <input type="checkbox" class="shop-checkbox" ${checked ? 'checked' : ''} onchange="toggleAutoShopCheck('${item.id}', this.checked)" />
+            <div>
+              <strong>${escapeHtml(item.name)}</strong>
+              <div class="card-meta">Left: ${formatNum(item.qty)} ${escapeHtml(item.unit)} &bull; Restock +${formatNum(item.restockQty || 1)}</div>
+            </div>
+          </div>
+          <span class="status-tag" style="background:${isCrit ? '#d93025' : '#f9ab00'};color:${isCrit ? '#fff' : '#1f1700'};">${isCrit ? '🔴 Urgent' : '🟡 Low'}</span>
+        </div>
+      `;
+    }).join('');
+
+    const manHtml = manualItems.map(m => `
+      <div class="shop-row">
+        <div class="shop-row-left">
+          <input type="checkbox" class="shop-checkbox" ${m.checked ? 'checked' : ''} onchange="toggleManualShopCheck('${m.id}', this.checked)" />
+          <div><strong>${escapeHtml(m.name)}</strong><div class="card-meta">Extra &bull; Qty: ${escapeHtml(m.qty)}</div></div>
+        </div>
+        <button class="btn btn-sm btn-danger-outline" onclick="deleteManualShop('${m.id}')">&times;</button>
+      </div>
+    `).join('');
+
+    html += `
+      <div class="collapsible-card">
+        <button type="button" class="collapse-header" onclick="toggleStoreCollapse('${key}')">
+          <span>🏬 ${escapeHtml(storeName)}</span>
+          <span class="count-pill">${autoItems.length + manualItems.length}</span>
+        </button>
+        <div class="collapse-body ${isOpen ? '' : 'hidden'}">${autoHtml}${manHtml}</div>
+      </div>
+    `;
+  });
+
+  container.innerHTML = totalRendered === 0
+    ? `<div class="empty-state">🎉 Nothing needed right now for ${activeStoreFilter === 'ALL' ? 'any store' : escapeHtml(activeStoreFilter)}!</div>`
+    : html;
+};
+
+window.toggleCollapseSection = function(key) {
+  collapseState[key] = !collapseState[key];
+  renderInventory();
+  renderDinners();
+};
+window.toggleStoreCollapse = function(key) {
+  storeCollapseState[key] = !storeCollapseState[key];
+  renderShoppingList();
+};
+window.toggleMealTile = function(id) {
+  expandedMealTiles[id] = !expandedMealTiles[id];
+  renderDinners();
+};
+
+// Meal modal code field support
+const _origOpenDinner = window.openDinnerModal;
+window.openDinnerModal = function(id = null) {
+  _origOpenDinner(id);
+  const codeEl = document.getElementById('dinnerCode');
+  if (id && codeEl) {
+    const meal = state.dinners.find(d => d.id === id);
+    codeEl.value = (meal && meal.code) ? meal.code : '';
+  } else if (codeEl) {
+    codeEl.value = '';
+  }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+  const dForm = document.getElementById('dinnerForm');
+  if (dForm) {
+    dForm.addEventListener('submit', () => {
+      const codeVal = (document.getElementById('dinnerCode').value || '').trim().toUpperCase().slice(0, 4);
+      const nameVal = document.getElementById('dinnerName').value.trim();
+      setTimeout(() => {
+        const meal = state.dinners.find(d => d.name === nameVal);
+        if (meal && codeVal) {
+          meal.code = codeVal;
+          saveState();
+          renderAll();
+        }
+      }, 20);
+    });
+  }
+
+  // Collapsible Abbreviations Legend inside Settings
+  const legToggle = document.getElementById('abbrevLegendToggle');
+  if (legToggle) {
+    legToggle.addEventListener('click', () => {
+      collapseState.abbrevLegend = !collapseState.abbrevLegend;
+      renderAbbreviationsLegend();
+    });
+  }
+  const settingsBtn = document.getElementById('settingsBtn');
+  if (settingsBtn) {
+    settingsBtn.addEventListener('click', () => {
+      collapseState.abbrevLegend = false; // Always collapsed on open
+      renderAbbreviationsLegend();
+    });
+  }
+});
+
+function renderAbbreviationsLegend() {
+  const body = document.getElementById('abbrevLegendBody');
+  const badge = document.getElementById('abbrevCountBadge');
+  const toggle = document.getElementById('abbrevLegendToggle');
+  if (!body || !badge || !toggle) return;
+
+  const sorted = [...state.dinners].sort((a, b) => a.name.localeCompare(b.name));
+  badge.textContent = sorted.length;
+  toggle.setAttribute('aria-expanded', collapseState.abbrevLegend ? 'true' : 'false');
+  body.classList.toggle('hidden', !collapseState.abbrevLegend);
+
+  if (sorted.length === 0) {
+    body.innerHTML = `<div class="card-meta">No meals added yet.</div>`;
+    return;
+  }
+
+  body.innerHTML = sorted.map(m => `
+    <div class="abbrev-legend-row">
+      <span class="cal-code-pill cal-code-${(m.mealType || 'dinner').toLowerCase()}" style="margin-top:0;">${escapeHtml(getMealCode(m))}</span>
+      <span style="flex:1;">${escapeHtml(m.name)}</span>
+      <span class="meal-type-pill">${escapeHtml(m.mealType || 'Dinner')}</span>
+    </div>
+  `).join('');
 }

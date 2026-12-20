@@ -1,4 +1,4 @@
-/* Shopping List PWA - v4 */
+/* Shopping List PWA - v5 */
 :root {
   --bg-page: #f5f3ed;
   --bg-card: #ffffff;
@@ -1040,4 +1040,144 @@ body.theme-ocean .app-header {
   border: 1px solid var(--border-color);
   border-radius: 10px;
   padding: 0.85rem;
+}
+
+/* v5 Collapsible Sections, Meal Readiness Tiles & Compact Calendar Codes */
+.collapsible-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.collapsible-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.collapse-header {
+  width: 100%;
+  background: var(--bg-subtle);
+  border: none;
+  padding: 0.8rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 0.98rem;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.collapse-header.urgent-hdr {
+  background: var(--crit-bg);
+  color: var(--crit-text);
+}
+.collapse-header.warning-hdr {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.collapse-header.good-hdr {
+  background: var(--good-bg);
+  color: var(--good-text);
+}
+
+.count-pill {
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+}
+
+.collapse-body {
+  padding: 0.75rem 0.9rem;
+  max-height: 440px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.compact-row {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 0.65rem 0.8rem;
+  background: var(--bg-card);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.compact-row.status-critical {
+  background: var(--crit-bg);
+  border-color: var(--crit-border);
+}
+.compact-row.status-warning {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+.compact-row.status-good {
+  border-left: 5px solid var(--good-border);
+}
+
+.meal-tile-details {
+  width: 100%;
+  margin-top: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--border-color);
+  font-size: 0.85rem;
+}
+
+.readiness-badge {
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.readiness-missing { background: #d93025; color: #fff; }
+.readiness-low { background: #f9ab00; color: #1f1700; }
+.readiness-ready { background: var(--good-bg); color: var(--good-text); border: 1px solid var(--good-border); }
+
+/* Compact Calendar Abbreviation Pills (Color Coded) */
+.cal-code-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 0.24rem 0.45rem;
+  border-radius: 6px;
+  margin-top: 0.25rem;
+  border: 1px solid transparent;
+}
+.cal-code-dinner { background: #dbeafe; color: #1e3a8a; border-color: #93c5fd; }
+.cal-code-lunch { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+.cal-code-potential { background: #ede9fe; color: #5b21b6; border-color: #c4b5fd; }
+.cal-code-occasionally { background: #fce7f3; color: #9d174d; border-color: #f9a8d4; }
+.cal-code-pill.cooked { background: var(--good-bg); color: var(--good-text); border-color: var(--good-border); }
+
+.cal-note-dot {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin-top: 0.15rem;
+}
+
+.abbrev-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.38rem 0.5rem;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  font-size: 0.85rem;
 }
