@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shopping-list-pwa-v5';
+const CACHE_NAME = 'shopping-list-pwa-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,8 @@ const ASSETS = [
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
-  './apple-touch-icon.png'
+  './apple-touch-icon.png',
+  './ShoppingList_Import_Sample.xlsx'
 ];
 
 self.addEventListener('message', event => {

@@ -1,4 +1,4 @@
-/* Shopping List PWA - v5 */
+/* Shopping List PWA - v6 */
 :root {
   --bg-page: #f5f3ed;
   --bg-card: #ffffff;
@@ -1180,4 +1180,62 @@ body.theme-ocean .app-header {
   border-radius: 8px;
   background: var(--bg-subtle);
   font-size: 0.85rem;
+}
+
+/* v6 Enhancements: Top Header Version Badge & Floating Bottom-Right Scroll Buttons */
+.brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.header-version-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+}
+
+.floating-scroll-btns {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  z-index: 60;
+}
+
+.float-scroll-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: var(--primary);
+  color: var(--primary-text);
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-md);
+  opacity: 0.92;
+  transition: transform 0.1s ease, opacity 0.15s ease, background 0.15s ease;
+}
+
+.float-scroll-btn:hover {
+  opacity: 1;
+  background: var(--primary-hover);
+}
+
+.float-scroll-btn:active {
+  transform: scale(0.94);
 }

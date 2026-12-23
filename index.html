@@ -7,15 +7,15 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Shopping List" />
   <meta name="theme-color" content="#1b4332" />
-  <meta id="app-version-meta" name="app-version" content="5" />
-  <title id="app-title" data-app-version="5">Shopping List — Pantry, Dinners &amp; Calendar</title>
+  <meta id="app-version-meta" name="app-version" content="6" />
+  <title id="app-title" data-app-version="6">Shopping List — Pantry, Dinners &amp; Calendar</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 </head>
-<body data-app-version="5">
+<body data-app-version="6">
   <div id="seasonalLayer" class="seasonal-layer" aria-hidden="true"></div>
 
   <div class="app-shell">
@@ -23,7 +23,7 @@
       <div class="brand-area">
         <img src="icon-192.png" alt="Shopping List Icon" class="brand-logo" />
         <div>
-          <h1>Shopping List</h1>
+          <div class="brand-title-row"><h1>Shopping List</h1><span id="headerVersionBadge" class="header-version-badge">v6</span></div>
           <span class="subtitle">Pantry Inventory &bull; Meal Planner &bull; Store Lists</span>
         </div>
       </div>
@@ -180,7 +180,7 @@
     </main>
 
     <footer class="app-footer">
-      <span id="appVersionFooter" data-app-version="5">Shopping List PWA &bull; v5 &bull; GitHub Pages Ready</span>
+      <span id="appVersionFooter" data-app-version="6">Shopping List PWA &bull; v6 &bull; GitHub Pages Ready</span>
     </footer>
   </div>
 
@@ -386,7 +386,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h4>GitHub Updates</h4>
-          <p class="panel-desc">Installed version: <strong id="settingsInstalledVersion">v5</strong>.</p>
+          <p class="panel-desc">Installed version: <strong id="settingsInstalledVersion">v6</strong>.</p>
           <div style="margin-top:0.5rem;">
             <button type="button" id="settingsCheckUpdateBtn" class="btn btn-secondary">🔄 Check for Update Now</button>
           </div>
@@ -421,13 +421,17 @@
 
         <div class="settings-section">
           <h4>Excel (.xlsx) Import &amp; Export</h4>
-          <div class="form-grid-2" style="margin-top:0.4rem;">
+          <p class="panel-desc">Supports <code>Inventory</code>, <code>Dinners</code> or <code>Meals</code> (with optional <code>CODE</code>), and <code>Meal Ingredients</code> tabs.</p>
+          <div class="form-grid-2" style="margin-top:0.45rem;">
             <button type="button" id="exportXlsxBtn" class="btn btn-primary">📤 Export Excel (.xlsx)</button>
             <label class="btn btn-secondary file-upload-label">
               📊 Import Excel (.xlsx)
               <input type="file" id="importXlsxInput" accept=".xlsx,.xls" hidden />
             </label>
           </div>
+          <a href="./ShoppingList_Import_Sample.xlsx" download="ShoppingList_Import_Sample.xlsx" id="downloadSampleXlsxBtn" class="btn btn-secondary full-width" style="margin-top:0.5rem; text-decoration:none;">
+            📄 Open / Download Sample Excel Template (.xlsx)
+          </a>
         </div>
 
         <hr class="divider" />
@@ -473,6 +477,12 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- Floating Up / Down Scroll Buttons (Bottom Right — All Tabs) -->
+  <div id="floatingScrollBtns" class="floating-scroll-btns" aria-label="Quick scroll">
+    <button type="button" id="scrollTopBtn" class="float-scroll-btn" title="Scroll to Top" aria-label="Scroll to Top">▲</button>
+    <button type="button" id="scrollBottomBtn" class="float-scroll-btn" title="Scroll to Bottom" aria-label="Scroll to Bottom">▼</button>
   </div>
 
   <div id="toast" class="toast hidden"></div>

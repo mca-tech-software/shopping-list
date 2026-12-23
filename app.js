@@ -1,6 +1,6 @@
-/* Shopping List PWA - v5 */
+/* Shopping List PWA - v6 */
 const STORAGE_KEY = 'shopping_list_pwa_v1';
-const APP_VERSION = '5';
+const APP_VERSION = '6';
 const DEFAULT_STORES = ["Trader Joe's", "Walmart", "Fred Meyer", "Costco"];
 
 let state = {
@@ -1658,3 +1658,232 @@ function renderAbbreviationsLegend() {
     </div>
   `).join('');
 }
+
+// ==========================================
+// v6 ENHANCEMENTS: FLOATING SCROLL, HEADER BADGE & EXCEL CODE/MEALS TAB
+// ==========================================
+document.addEventListener('DOMContentLoaded', () => {
+  const hdrBadge = document.getElementById('headerVersionBadge');
+  if (hdrBadge) hdrBadge.textContent = 'v' + getLocalAppVersion();
+
+  const topBtn = document.getElementById('scrollTopBtn');
+  if (topBtn) {
+    topBtn.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+
+  const bottomBtn = document.getElementById('scrollBottomBtn');
+  if (bottomBtn) {
+    bottomBtn.addEventListener('click', () => {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+    });
+  }
+});
+
+// Upgrade Export Excel (.xlsx) to include optional CODE column on Dinners tab
+handleExportXlsx = function() {
+  if (typeof XLSX === 'undefined') {
+    showToast('Excel exporter unavailable offline. Use JSON backup instead.');
+    return;
+  }
+  const wb = XLSX.utils.book_new();
+
+  // Tab 1: Inventory
+  const invRows = [['Item', 'Category', 'Store', 'Package Size', 'Servings per Package', 'Current Servings', 'Warn Threshold', 'Urgent Threshold']];
+  state.inventory.forEach(item => {
+    invRows.push([
+      item.name,
+      item.category || 'Other',
+      item.store || DEFAULT_STORES[0],
+      item.pkgSize || '',
+      item.servingsPerPkg || item.restockQty || 1,
+      item.qty,
+      item.warnThreshold,
+      item.critThreshold
+    ]);
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(invRows), 'Inventory');
+
+  // Tab 2: Dinners (includes CODE column)
+  const dinRows = [['DAY', 'DATE', 'ITEM', 'NOTES', 'MEAL TYPE', 'CODE']];
+  const dayNames = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
+  const calKeys = Object.keys(state.calendar).sort();
+  const usedMealIds = new Set();
+
+  calKeys.forEach(dk => {
+    const plan = state.calendar[dk];
+    const meal = state.dinners.find(d => d.id === plan.dinnerId);
+    if (!meal) return;
+    usedMealIds.add(meal.id);
+    const dt = new Date(dk + 'T00:00:00');
+    const dayName = !isNaN(dt.getTime()) ? dayNames[dt.getDay()] : '';
+    dinRows.push([dayName, dk, meal.name, plan.note || '', meal.mealType || 'Dinner', meal.code || getMealCode(meal)]);
+  });
+  state.dinners.forEach(m => {
+    if (!usedMealIds.has(m.id)) {
+      dinRows.push(['', '', m.name, m.notes || '', m.mealType || 'Dinner', m.code || getMealCode(m)]);
+    }
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dinRows), 'Dinners');
+
+  // Tab 3: Meal Ingredients
+  const miRows = [['Meal Name', 'Ingredient', 'Servings Used']];
+  state.dinners.forEach(meal => {
+    (meal.ingredients || []).forEach(ing => {
+      const invItem = state.inventory.find(i => i.id === ing.itemId);
+      if (invItem) {
+        miRows.push([meal.name, invItem.name, ing.amount]);
+      }
+    });
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(miRows), 'Meal Ingredients');
+
+  XLSX.writeFile(wb, `ShoppingList-export-v${APP_VERSION}-${toDateKey(new Date())}.xlsx`);
+  showToast('Exported 3-tab Excel (.xlsx) workbook!');
+};
+
+// Upgrade Import Excel (.xlsx) to accept either Dinners or Meals tab and read optional CODE column
+handleImportXlsx = function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (typeof XLSX === 'undefined') {
+    showToast('Excel reader unavailable offline. Use JSON backup instead.');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array', cellDates: true });
+      const parsed = { inventory: [], dinners: [], calendar: {}, links: [] };
+
+      // Helper: case-insensitive sheet lookup
+      const findSheet = names => {
+        for (const target of names) {
+          const match = wb.SheetNames.find(s => s.trim().toLowerCase() === target.toLowerCase());
+          if (match) return wb.Sheets[match];
+        }
+        return null;
+      };
+
+      // 1. Parse Inventory tab
+      const invSheet = findSheet(['Inventory']);
+      if (invSheet) {
+        const invRows = XLSX.utils.sheet_to_json(invSheet, { header: 1, defval: '' });
+        for (let i = 1; i < invRows.length; i++) {
+          const r = invRows[i];
+          const name = String(r[0] || '').trim();
+          if (!name) continue;
+          const spp = parseFloat(r[4]) || 1;
+          parsed.inventory.push({
+            id: 'inv-x-' + i + '-' + Date.now(),
+            name,
+            category: String(r[1] || 'Other').trim(),
+            store: String(r[2] || DEFAULT_STORES[0]).trim(),
+            pkgSize: String(r[3] || '').trim(),
+            servingsPerPkg: spp,
+            qty: parseFloat(r[5]) || 0,
+            unit: 'servings',
+            warnThreshold: parseFloat(r[6]) || 2,
+            critThreshold: parseFloat(r[7]) || 1,
+            restockQty: spp
+          });
+        }
+      }
+
+      // 2. Parse Dinners OR Meals tab (including optional CODE column)
+      const dinSheet = findSheet(['Dinners', 'Meals']);
+      if (dinSheet) {
+        const rows = XLSX.utils.sheet_to_json(dinSheet, { header: 1, defval: '' });
+        const mealMap = {};
+        const getMeal = (rawName, type, code) => {
+          const clean = String(rawName || '').trim();
+          if (!clean) return null;
+          const k = clean.toLowerCase();
+          const cleanCode = String(code || '').trim().toUpperCase().slice(0, 4);
+          if (!mealMap[k]) {
+            mealMap[k] = {
+              id: 'meal-x-' + Object.keys(mealMap).length + '-' + Date.now(),
+              name: clean,
+              mealType: type || 'Dinner',
+              code: cleanCode,
+              notes: '',
+              ingredients: []
+            };
+            parsed.dinners.push(mealMap[k]);
+          } else if (cleanCode && !mealMap[k].code) {
+            mealMap[k].code = cleanCode;
+          }
+          return mealMap[k];
+        };
+
+        for (let i = 1; i < rows.length; i++) {
+          const r = rows[i];
+          const colItem = String(r[2] || '').trim();
+          if (!colItem || colItem.toUpperCase() === 'ITEM') continue;
+          const colDate = r[1];
+          const colNote = String(r[3] || '').trim();
+          const colType = String(r[4] || 'Dinner').trim() || 'Dinner';
+          const colCode = String(r[5] || '').trim();
+          const meal = getMeal(colItem, colType, colCode);
+          if (meal && colDate) {
+            const dt = new Date(colDate);
+            if (!isNaN(dt.getTime())) {
+              parsed.calendar[toDateKey(dt)] = { dinnerId: meal.id, cooked: false, note: colNote };
+            }
+          }
+        }
+      }
+
+      // 3. Parse Meal Ingredients tab
+      const miSheet = findSheet(['Meal Ingredients']);
+      if (miSheet) {
+        const miRows = XLSX.utils.sheet_to_json(miSheet, { header: 1, defval: '' });
+        for (let i = 1; i < miRows.length; i++) {
+          const r = miRows[i];
+          const mealName = String(r[0] || '').trim();
+          const ingName = String(r[1] || '').trim();
+          const amt = parseFloat(r[2]) || 1;
+          if (mealName && ingName) {
+            parsed.links.push({ mealName, ingName, amount: amt });
+          }
+        }
+      }
+
+      pendingXlsxData = parsed;
+      document.getElementById('importPreviewSummary').innerHTML =
+        `<strong>Found in workbook:</strong><br/>` +
+        `&bull; ${parsed.inventory.length} inventory item(s)<br/>` +
+        `&bull; ${parsed.dinners.length} meal(s)<br/>` +
+        `&bull; ${Object.keys(parsed.calendar).length} calendar date(s)<br/>` +
+        `&bull; ${parsed.links.length} ingredient link(s)`;
+
+      closeModal('settingsModal');
+      openModal('importChoiceModal');
+    } catch (err) {
+      showToast('Could not parse Excel workbook.');
+    }
+  };
+  reader.readAsArrayBuffer(file);
+  e.target.value = '';
+};
+
+// Preserve meal.code when merging Excel imports
+const _origCommitXlsxImport = commitXlsxImport;
+commitXlsxImport = function(mode) {
+  const incomingCodes = {};
+  if (pendingXlsxData && Array.isArray(pendingXlsxData.dinners)) {
+    pendingXlsxData.dinners.forEach(d => {
+      if (d.code) incomingCodes[d.name.toLowerCase()] = d.code;
+    });
+  }
+  _origCommitXlsxImport(mode);
+  if (Object.keys(incomingCodes).length > 0) {
+    state.dinners.forEach(d => {
+      const c = incomingCodes[d.name.toLowerCase()];
+      if (c) d.code = c;
+    });
+    saveState();
+    renderAll();
+  }
+};
