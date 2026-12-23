@@ -1,8 +1,6 @@
-# Shopping List PWA (v6)
+# Shopping List PWA (v7)
 
-## What's New in v6
-- **Top Header Version Badge**: Shows `v6` right next to the **Shopping List** title.
-- **Floating `▲` / `▼` Scroll Buttons**: Fixed in the bottom-right corner across all four tabs (**Inventory**, **Meals**, **Calendar**, **Shopping List**).
-- **Bundled Sample Excel Template in Settings (`⚙️`)**: Tap **Open / Download Sample Excel Template (.xlsx)** under **Excel (.xlsx) Import & Export** to open `ShoppingList_Import_Sample.xlsx` directly from the app.
-- **Excel Import & Export Upgrades**: Accepts either `Dinners` or `Meals` as the second tab name and supports the optional `CODE` column for 2–4 letter calendar abbreviations on both import and export.
-- **Integer Version `6`**: Bumps `index.html`, `app.js`, and `sw.js` to `6` for automatic GitHub update detection.
+## What's New in v7
+- **No Automatic Updates (Cache-First Service Worker)**: `sw.js` now serves cached app files first and waits for your approval instead of calling `skipWaiting()` automatically on install.
+- **Top Update Banner with Update Now / Dismiss**: On startup (and via the header `🔄` button or Settings), the app checks live `index.html` on GitHub without overwriting your cache. If a newer version is available, the top banner lets you choose **Update Now** or **Dismiss**.
+- **Integer Version `7`**: All version identifiers (`index.html` meta/data tags, top header `v7` badge, footer, Settings, `app.js`, and `sw.js`) are aligned to `7`.

@@ -1,6 +1,6 @@
-/* Shopping List PWA - v6 */
+/* Shopping List PWA - v7 */
 const STORAGE_KEY = 'shopping_list_pwa_v1';
-const APP_VERSION = '6';
+const APP_VERSION = '7';
 const DEFAULT_STORES = ["Trader Joe's", "Walmart", "Fred Meyer", "Costco"];
 
 let state = {
@@ -1887,3 +1887,35 @@ commitXlsxImport = function(mode) {
     renderAll();
   }
 };
+
+// ==========================================
+// v7 ENHANCEMENTS: MANUAL-ONLY UPDATE BANNER (NO AUTO-UPDATE)
+// ==========================================
+document.addEventListener('DOMContentLoaded', () => {
+  const dismissBtn = document.getElementById('dismissUpdateBtn');
+  if (dismissBtn) {
+    dismissBtn.addEventListener('click', () => {
+      document.getElementById('updateBanner').classList.add('hidden');
+      showToast(`Update dismissed. Staying on v${getLocalAppVersion()}.`);
+    });
+  }
+
+  // Listen for a waiting service worker without auto-reloading
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistration().then(reg => {
+      if (!reg) return;
+      if (reg.waiting) {
+        checkGitHubForUpdate(false);
+      }
+      reg.addEventListener('updatefound', () => {
+        const newWorker = reg.installing;
+        if (!newWorker) return;
+        newWorker.addEventListener('statechange', () => {
+          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            checkGitHubForUpdate(false);
+          }
+        });
+      });
+    }).catch(() => {});
+  }
+});
