@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shopping-list-v9';
+const CACHE_NAME = 'shopping-list-v10';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -15,7 +15,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS))
   );
-  // Manual-only updates: do NOT call self.skipWaiting() automatically here.
+  // Manual-only updates: never call self.skipWaiting() automatically here.
 });
 
 self.addEventListener('activate', (event) => {
@@ -39,7 +39,6 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Always bypass cache for manual version.json checks
   if (url.pathname.endsWith('/version.json') || url.pathname === 'version.json') {
     event.respondWith(
       fetch(event.request, { cache: 'no-store' }).catch(() => caches.match('./version.json'))
@@ -47,7 +46,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for app shell and cached libraries
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
@@ -56,7 +54,7 @@ self.addEventListener('fetch', (event) => {
           if (
             response &&
             response.status === 200 &&
-            (event.request.method === 'GET') &&
+            event.request.method === 'GET' &&
             (url.origin === self.location.origin || url.hostname.includes('cdn.sheetjs.com') || url.hostname.includes('cdn.jsdelivr.net'))
           ) {
             const copy = response.clone();

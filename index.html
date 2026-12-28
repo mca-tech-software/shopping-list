@@ -6,14 +6,14 @@
   <meta name="theme-color" content="#166534" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Shopping List v9</title>
+  <title>Shopping List v10</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 </head>
 <body>
-  <!-- Manual-Only Update Banner (only shown after user taps Check for Updates in Settings) -->
+  <!-- Manual-Only Update Banner (shown only after tapping Check for Updates in Settings) -->
   <div id="updateBanner" class="update-banner hidden" role="status" aria-live="polite">
     <span id="updateBannerText" class="update-banner-text">A new version is available.</span>
     <div class="update-banner-actions">
@@ -22,11 +22,11 @@
     </div>
   </div>
 
-  <!-- Clean Top Header (no duplicate refresh button) -->
+  <!-- Clean Top Header -->
   <header class="app-header">
     <div class="brand">
       <h1>Shopping List</h1>
-      <span class="version-pill" id="headerVersion">v9</span>
+      <span class="version-pill" id="headerVersion">v10</span>
     </div>
     <div class="header-actions">
       <button type="button" id="btnThemeToggle" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">🌙</button>
@@ -34,14 +34,25 @@
     </div>
   </header>
 
-  <!-- Primary 4-Tab Navigation -->
+  <!-- Startup Reminder Banner for Upcoming/Overdue Household Replacements -->
+  <div id="reminderBanner" class="reminder-banner hidden" role="status" aria-live="polite">
+    <span id="reminderBannerText" class="reminder-banner-text"></span>
+    <div class="reminder-banner-actions">
+      <button type="button" id="btnViewReminders" class="btn-warn-solid">View</button>
+      <button type="button" id="btnDismissReminder" class="btn-warn-ghost">Dismiss</button>
+    </div>
+  </div>
+
+  <!-- Primary 4-Tab Navigation (Calendar embedded inside Household & Meals) -->
   <nav class="tab-bar" role="tablist">
     <button type="button" class="tab-btn active" data-tab="shopping" role="tab">
       🛒 List <span id="shoppingBadge" class="tab-badge hidden">0</span>
     </button>
-    <button type="button" class="tab-btn" data-tab="inventory" role="tab">📦 Inventory</button>
+    <button type="button" class="tab-btn" data-tab="inventory" role="tab">📦 Pantry</button>
+    <button type="button" class="tab-btn" data-tab="household" role="tab">
+      🏠 Household <span id="householdBadge" class="tab-badge warn-badge hidden">0</span>
+    </button>
     <button type="button" class="tab-btn" data-tab="meals" role="tab">🍽️ Meals</button>
-    <button type="button" class="tab-btn" data-tab="calendar" role="tab">📅 Calendar</button>
   </nav>
 
   <main class="app-main">
@@ -55,20 +66,20 @@
       <div id="shoppingListContainer"></div>
     </section>
 
-    <!-- TAB 2: INVENTORY -->
+    <!-- TAB 2: PANTRY (FOOD INVENTORY) -->
     <section id="tab-inventory" class="tab-panel hidden">
       <div class="toolbar">
         <div class="toolbar-row">
           <div class="voice-input-wrap grow">
-            <input type="text" id="invSearch" placeholder="Search inventory..." autocomplete="off" />
-            <button type="button" class="mic-btn" data-voice-target="invSearch" title="Voice search" aria-label="Voice search inventory">🎤</button>
+            <input type="text" id="invSearch" placeholder="Search pantry..." autocomplete="off" />
+            <button type="button" class="mic-btn" data-voice-target="invSearch" title="Voice search pantry" aria-label="Voice search pantry">🎤</button>
           </div>
           <button type="button" id="btnAddFood" class="btn">+ Add Food Item</button>
         </div>
         <div class="toolbar-row">
-          <select id="invStoreFilter" class="grow" aria-label="Filter by store"></select>
-          <select id="invCategoryFilter" class="grow" aria-label="Filter by category"></select>
-          <select id="invStatusFilter" class="grow" aria-label="Filter by status">
+          <select id="invStoreFilter" class="grow" aria-label="Filter pantry by store"></select>
+          <select id="invCategoryFilter" class="grow" aria-label="Filter pantry by category"></select>
+          <select id="invStatusFilter" class="grow" aria-label="Filter pantry by status">
             <option value="all">All Statuses</option>
             <option value="low">Warn + Urgent</option>
             <option value="urgent">Urgent Only</option>
@@ -79,45 +90,105 @@
       <div id="inventoryContainer" class="card-grid"></div>
     </section>
 
-    <!-- TAB 3: MEALS -->
-    <section id="tab-meals" class="tab-panel hidden">
-      <div class="toolbar">
-        <div class="voice-input-wrap grow">
-          <input type="text" id="mealSearch" placeholder="Search meals..." autocomplete="off" />
-          <button type="button" class="mic-btn" data-voice-target="mealSearch" title="Voice search meals" aria-label="Voice search meals">🎤</button>
-        </div>
-        <button type="button" id="btnCreateMeal" class="btn">+ Create Meal</button>
+    <!-- TAB 3: HOUSEHOLD (NON-FOOD & MAINTENANCE + EMBEDDED CALENDAR) -->
+    <section id="tab-household" class="tab-panel hidden">
+      <div class="subtab-bar" role="tablist">
+        <button type="button" class="subtab-btn active" data-hh-view="items">🏠 Items</button>
+        <button type="button" class="subtab-btn" data-hh-view="calendar">📅 Calendar</button>
       </div>
-      <div id="mealsContainer" class="card-grid"></div>
+
+      <!-- Household Sub-View: Items -->
+      <div id="hhView-items">
+        <div class="toolbar">
+          <div class="toolbar-row">
+            <div class="voice-input-wrap grow">
+              <input type="text" id="hhSearch" placeholder="Search household items..." autocomplete="off" />
+              <button type="button" class="mic-btn" data-voice-target="hhSearch" title="Voice search household" aria-label="Voice search household">🎤</button>
+            </div>
+            <button type="button" id="btnAddHousehold" class="btn">+ Add Household Item</button>
+          </div>
+          <div class="toolbar-row">
+            <select id="hhStoreFilter" class="grow" aria-label="Filter household by store"></select>
+            <select id="hhCategoryFilter" class="grow" aria-label="Filter household by category"></select>
+            <select id="hhStatusFilter" class="grow" aria-label="Filter household by status">
+              <option value="all">All Statuses</option>
+              <option value="attention">Due Soon / Low / Urgent</option>
+              <option value="scheduled">Recurring Schedule Only</option>
+              <option value="ok">All Good (OK)</option>
+            </select>
+          </div>
+        </div>
+        <div id="householdContainer" class="card-grid"></div>
+      </div>
+
+      <!-- Household Sub-View: Recurring Replacement Calendar -->
+      <div id="hhView-calendar" class="hidden">
+        <div class="cal-header">
+          <button type="button" id="btnHhPrevMonth" class="btn btn-secondary btn-sm">◀ Prev</button>
+          <h2 id="hhCalMonthLabel" style="margin:0;font-size:1.1rem;"></h2>
+          <button type="button" id="btnHhNextMonth" class="btn btn-secondary btn-sm">Next ▶</button>
+        </div>
+        <div class="cal-grid">
+          <div class="cal-dow">Sun</div>
+          <div class="cal-dow">Mon</div>
+          <div class="cal-dow">Tue</div>
+          <div class="cal-dow">Wed</div>
+          <div class="cal-dow">Thu</div>
+          <div class="cal-dow">Fri</div>
+          <div class="cal-dow">Sat</div>
+        </div>
+        <div class="cal-grid" id="hhCalGrid"></div>
+        <div id="hhMonthSummary" class="month-summary-box"></div>
+      </div>
     </section>
 
-    <!-- TAB 4: CALENDAR -->
-    <section id="tab-calendar" class="tab-panel hidden">
-      <div class="cal-header">
-        <button type="button" id="btnPrevMonth" class="btn btn-secondary btn-sm">◀ Prev</button>
-        <h2 id="calMonthLabel" style="margin:0;font-size:1.1rem;"></h2>
-        <button type="button" id="btnNextMonth" class="btn btn-secondary btn-sm">Next ▶</button>
+    <!-- TAB 4: MEALS (+ EMBEDDED MEAL CALENDAR) -->
+    <section id="tab-meals" class="tab-panel hidden">
+      <div class="subtab-bar" role="tablist">
+        <button type="button" class="subtab-btn active" data-meals-view="list">🍽️ Meals List</button>
+        <button type="button" class="subtab-btn" data-meals-view="calendar">📅 Calendar</button>
       </div>
-      <div class="cal-grid" id="calDowRow">
-        <div class="cal-dow">Sun</div>
-        <div class="cal-dow">Mon</div>
-        <div class="cal-dow">Tue</div>
-        <div class="cal-dow">Wed</div>
-        <div class="cal-dow">Thu</div>
-        <div class="cal-dow">Fri</div>
-        <div class="cal-dow">Sat</div>
+
+      <!-- Meals Sub-View: List -->
+      <div id="mealsView-list">
+        <div class="toolbar">
+          <div class="voice-input-wrap grow">
+            <input type="text" id="mealSearch" placeholder="Search meals..." autocomplete="off" />
+            <button type="button" class="mic-btn" data-voice-target="mealSearch" title="Voice search meals" aria-label="Voice search meals">🎤</button>
+          </div>
+          <button type="button" id="btnCreateMeal" class="btn">+ Create Meal</button>
+        </div>
+        <div id="mealsContainer" class="card-grid"></div>
       </div>
-      <div class="cal-grid" id="calGrid"></div>
+
+      <!-- Meals Sub-View: Calendar -->
+      <div id="mealsView-calendar" class="hidden">
+        <div class="cal-header">
+          <button type="button" id="btnPrevMonth" class="btn btn-secondary btn-sm">◀ Prev</button>
+          <h2 id="calMonthLabel" style="margin:0;font-size:1.1rem;"></h2>
+          <button type="button" id="btnNextMonth" class="btn btn-secondary btn-sm">Next ▶</button>
+        </div>
+        <div class="cal-grid">
+          <div class="cal-dow">Sun</div>
+          <div class="cal-dow">Mon</div>
+          <div class="cal-dow">Tue</div>
+          <div class="cal-dow">Wed</div>
+          <div class="cal-dow">Thu</div>
+          <div class="cal-dow">Fri</div>
+          <div class="cal-dow">Sat</div>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+      </div>
     </section>
   </main>
 
-  <!-- Floating Scroll Buttons -->
+  <!-- Floating Scroll Buttons (Main Page) -->
   <div class="scroll-fab-group">
     <button type="button" id="btnScrollTop" class="scroll-fab" title="Scroll to top" aria-label="Scroll to top">▲</button>
     <button type="button" id="btnScrollBottom" class="scroll-fab" title="Scroll to bottom" aria-label="Scroll to bottom">▼</button>
   </div>
 
-  <!-- MODAL: ADD / EDIT FOOD ITEM -->
+  <!-- MODAL 1: ADD / EDIT FOOD ITEM (PANTRY) -->
   <div id="foodModal" class="modal-backdrop hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="foodModalTitle">
       <div class="modal-header">
@@ -137,25 +208,11 @@
           <div class="form-grid-2">
             <div class="form-group">
               <label for="foodStore">Store</label>
-              <select id="foodStore">
-                <option value="Costco">Costco</option>
-                <option value="Trader Joe's">Trader Joe's</option>
-                <option value="Fred Meyer">Fred Meyer</option>
-                <option value="Walmart">Walmart</option>
-                <option value="Other">Other</option>
-              </select>
+              <select id="foodStore"></select>
             </div>
             <div class="form-group">
               <label for="foodCategory">Category</label>
-              <select id="foodCategory">
-                <option value="Pantry & Sauces">Pantry & Sauces</option>
-                <option value="Grains & Pasta">Grains & Pasta</option>
-                <option value="Dairy & Refrigerated">Dairy & Refrigerated</option>
-                <option value="Proteins">Proteins</option>
-                <option value="Produce">Produce</option>
-                <option value="Frozen">Frozen</option>
-                <option value="Other">Other</option>
-              </select>
+              <select id="foodCategory"></select>
             </div>
           </div>
           <div class="form-grid-2">
@@ -217,7 +274,148 @@
     </div>
   </div>
 
-  <!-- MODAL: CREATE / EDIT MEAL -->
+  <!-- MODAL 2: ADD / EDIT HOUSEHOLD ITEM (NON-FOOD & MAINTENANCE) -->
+  <div id="householdModal" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="hhModalTitle">
+      <div class="modal-header">
+        <h2 id="hhModalTitle">Add Household Item</h2>
+        <button type="button" class="icon-btn" data-close-modal="householdModal" aria-label="Close">✕</button>
+      </div>
+      <form id="householdForm">
+        <div class="modal-body">
+          <input type="hidden" id="hhId" />
+          <div class="form-group">
+            <label for="hhName">Item Name *</label>
+            <div class="voice-input-wrap">
+              <input type="text" id="hhName" required placeholder="e.g., Furnace Filter 16x25x1" />
+              <button type="button" class="mic-btn" data-voice-target="hhName" data-voice-mode="title" title="Dictate household item" aria-label="Dictate household item">🎤</button>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="hhStore">Store</label>
+              <select id="hhStore"></select>
+            </div>
+            <div class="form-group">
+              <label for="hhCategory">Category</label>
+              <select id="hhCategory"></select>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="hhModelSize">Model / Size / Spec</label>
+              <div class="voice-input-wrap">
+                <input type="text" id="hhModelSize" placeholder="e.g., MERV 11, 60W Warm LED" />
+                <button type="button" class="mic-btn" data-voice-target="hhModelSize" title="Dictate model or size" aria-label="Dictate model or size">🎤</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="hhUnit">Unit Label</label>
+              <div class="voice-input-wrap">
+                <input type="text" id="hhUnit" placeholder="filters, bulbs, bottles, bags" value="items" />
+                <button type="button" class="mic-btn" data-voice-target="hhUnit" data-voice-mode="lower" title="Dictate unit" aria-label="Dictate unit">🎤</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Optional Stock Tracking -->
+          <div class="toggle-box">
+            <label class="check-label">
+              <input type="checkbox" id="hhTrackStock" checked />
+              Track spare stock on hand
+            </label>
+            <div id="hhStockFields" style="display:flex;flex-direction:column;gap:10px;">
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="hhCurrentQty">Current Qty on Hand</label>
+                  <input type="number" id="hhCurrentQty" step="0.5" min="0" value="1" />
+                </div>
+                <div class="form-group">
+                  <label for="hhQtyPerPkg">Qty per Package (Restock Amt)</label>
+                  <input type="number" id="hhQtyPerPkg" step="0.5" min="0.5" value="1" />
+                </div>
+              </div>
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="hhWarn">Warn Threshold (Yellow)</label>
+                  <input type="number" id="hhWarn" step="0.5" min="0" value="1" />
+                </div>
+                <div class="form-group">
+                  <label for="hhUrgent">Urgent Threshold (Red)</label>
+                  <input type="number" id="hhUrgent" step="0.5" min="0" value="0" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Optional Recurring Replacement Schedule -->
+          <div class="toggle-box">
+            <label class="check-label">
+              <input type="checkbox" id="hhHasSchedule" />
+              Recurring replacement schedule (filters, seasonal supplies)
+            </label>
+            <div id="hhScheduleFields" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="hhIntervalMonths">Replace Every (Months)</label>
+                  <input type="number" id="hhIntervalMonths" step="1" min="1" value="3" />
+                </div>
+                <div class="form-group">
+                  <label for="hhNextDueDate">Next Due Date</label>
+                  <input type="date" id="hhNextDueDate" />
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="hhRemindDays">Remind Me Before Due (Days)</label>
+                <input type="number" id="hhRemindDays" step="1" min="0" value="7" />
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="hhNotes">Notes</label>
+            <div class="voice-input-wrap">
+              <input type="text" id="hhNotes" placeholder="Optional brand, aisle, or link notes" />
+              <button type="button" class="mic-btn" data-voice-target="hhNotes" title="Dictate notes" aria-label="Dictate notes">🎤</button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnDeleteHousehold" class="btn btn-danger hidden">Delete</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button type="button" class="btn btn-secondary" data-close-modal="householdModal">Cancel</button>
+            <button type="submit" class="btn">Save Item</button>
+          </div>
+        </div>
+      </form>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: HOUSEHOLD CALENDAR DAY DETAIL -->
+  <div id="hhDayModal" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="hhDayModalTitle">
+      <div class="modal-header">
+        <h2 id="hhDayModalTitle">Household Due</h2>
+        <button type="button" class="icon-btn" data-close-modal="hhDayModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="hhDayList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="hhDayModal" style="margin-left:auto;">Done</button>
+      </div>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: CREATE / EDIT MEAL -->
   <div id="mealModal" class="modal-backdrop hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mealModalTitle">
       <div class="modal-header">
@@ -280,7 +478,7 @@
     </div>
   </div>
 
-  <!-- MODAL: ADD EXTRA SHOPPING ITEM -->
+  <!-- MODAL 5: ADD / EDIT EXTRA SHOPPING ITEM (WITH REMEMBERED MULTI-SELECT BY STORE) -->
   <div id="extraModal" class="modal-backdrop hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="extraModalTitle">
       <div class="modal-header">
@@ -291,33 +489,37 @@
         <div class="modal-body">
           <input type="hidden" id="extraId" />
           <div class="form-group">
-            <label for="extraName">Item Name *</label>
+            <label for="extraStore">Store</label>
+            <select id="extraStore"></select>
+          </div>
+
+          <!-- Previously Purchased at Selected Store (shown in Add mode) -->
+          <div id="extraHistoryBox" class="history-box hidden">
+            <div class="history-box-title">
+              <span id="extraHistoryTitle">Previously bought here (check one or more):</span>
+              <span id="extraHistorySelectedCount"></span>
+            </div>
+            <div id="extraHistoryList" class="history-list"></div>
+          </div>
+
+          <div class="form-group">
+            <label for="extraName" id="extraNameLabel">Or Add a New Item</label>
             <div class="voice-input-wrap">
-              <input type="text" id="extraName" required placeholder="e.g., Paper towels" />
+              <input type="text" id="extraName" placeholder="e.g., Paper towels" />
               <button type="button" class="mic-btn" data-voice-target="extraName" data-voice-mode="title" title="Dictate extra item" aria-label="Dictate extra item">🎤</button>
             </div>
           </div>
           <div class="form-grid-2">
             <div class="form-group">
-              <label for="extraStore">Store</label>
-              <select id="extraStore">
-                <option value="Costco">Costco</option>
-                <option value="Trader Joe's">Trader Joe's</option>
-                <option value="Fred Meyer">Fred Meyer</option>
-                <option value="Walmart">Walmart</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-            <div class="form-group">
               <label for="extraQty">Packages / Qty</label>
               <input type="number" id="extraQty" min="1" step="1" value="1" required />
             </div>
-          </div>
-          <div class="form-group">
-            <label for="extraNotes">Notes</label>
-            <div class="voice-input-wrap">
-              <input type="text" id="extraNotes" placeholder="Optional size or brand note" />
-              <button type="button" class="mic-btn" data-voice-target="extraNotes" title="Dictate notes" aria-label="Dictate notes">🎤</button>
+            <div class="form-group">
+              <label for="extraNotes">Notes</label>
+              <div class="voice-input-wrap">
+                <input type="text" id="extraNotes" placeholder="Optional size or brand" />
+                <button type="button" class="mic-btn" data-voice-target="extraNotes" title="Dictate notes" aria-label="Dictate notes">🎤</button>
+              </div>
             </div>
           </div>
         </div>
@@ -336,7 +538,7 @@
     </div>
   </div>
 
-  <!-- MODAL: SCHEDULE DINNER ON CALENDAR DAY -->
+  <!-- MODAL 6: SCHEDULE DINNER ON MEAL CALENDAR DAY -->
   <div id="dayModal" class="modal-backdrop hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dayModalTitle">
       <div class="modal-header">
@@ -362,7 +564,7 @@
     </div>
   </div>
 
-  <!-- MODAL: SETTINGS -->
+  <!-- MODAL 7: SETTINGS -->
   <div id="settingsModal" class="modal-backdrop hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
       <div class="modal-header">
@@ -372,7 +574,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h3>App Updates (Manual Only)</h3>
-          <p class="settings-note">Current version: <strong id="settingsVersionText">v9</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
+          <p class="settings-note">Current version: <strong id="settingsVersionText">v10</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="btnCheckUpdates" class="btn">Check for Updates</button>
             <span id="updateCheckStatus" class="settings-note"></span>
@@ -381,7 +583,7 @@
 
         <div class="settings-section">
           <h3>Excel Spreadsheet (.xlsx)</h3>
-          <p class="settings-note">Supports 3-tab workbooks (<code>Inventory</code>, <code>Dinners</code>, <code>Meal Ingredients</code>), including the optional <code>Unit</code> column.</p>
+          <p class="settings-note">Supports <code>Inventory</code>, <code>Dinners</code>, <code>Meal Ingredients</code>, and optional <code>Household</code> tabs (including the optional <code>Unit</code> column).</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btnImportExcelMerge" class="btn btn-secondary btn-sm">📥 Import Excel (Merge)</button>
             <button type="button" id="btnImportExcelReplace" class="btn btn-secondary btn-sm">📥 Import Excel (Replace)</button>
@@ -392,7 +594,7 @@
 
         <div class="settings-section">
           <h3>JSON Backup &amp; Restore</h3>
-          <p class="settings-note">Save a date-stamped backup file for syncing between your iPad and Android phone.</p>
+          <p class="settings-note">Saves Pantry, Household schedules, Meals, Calendars, and Remembered Extra Items for syncing between iPad and Android.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btnExportJson" class="btn btn-secondary btn-sm">💾 Export JSON Backup</button>
             <button type="button" id="btnImportJson" class="btn btn-secondary btn-sm">📂 Restore JSON Backup</button>

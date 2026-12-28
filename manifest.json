@@ -1,7 +1,7 @@
 {
   "name": "Shopping List & Pantry Manager",
   "short_name": "Shopping List",
-  "description": "Household pantry inventory, meal planner, dinner calendar, and store-grouped shopping lists.",
+  "description": "Household pantry inventory, non-food maintenance schedules, meal planner, calendars, and store-grouped shopping lists.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
