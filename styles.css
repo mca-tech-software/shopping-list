@@ -1276,12 +1276,34 @@ input:focus, select:focus, textarea:focus {
   font-weight: 600;
   z-index: 400;
   box-shadow: 0 4px 16px rgba(0,0,0,0.3);
-  max-width: 90vw;
+  max-width: 92vw;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   text-align: center;
 }
 [data-theme="dark"] .toast {
   background: #edf5ef;
   color: #0f1612;
+}
+.toast-undo-btn {
+  background: #fde047;
+  color: #18231a;
+  border: none;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.toast-undo-btn:hover {
+  background: #facc15;
+}
+[data-theme="dark"] .toast-undo-btn {
+  background: #166534;
+  color: #ffffff;
 }
 
 .empty-state {

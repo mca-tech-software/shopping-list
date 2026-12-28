@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v11';
+  const APP_VERSION = 'v12';
   const STORAGE_KEY = 'shopping_list_pwa_v1';
   const ADD_NEW_STORE_VAL = '__ADD_NEW_STORE__';
 
@@ -82,7 +82,8 @@
       meals: [],
       schedule: [],
       extraItems: [],
-      extraHistory: []
+      extraHistory: [],
+      cookHistory: []
     };
   }
 
@@ -115,7 +116,8 @@
         meals: Array.isArray(parsed.meals) ? parsed.meals.map(normalizeMeal) : [],
         schedule: Array.isArray(parsed.schedule) ? parsed.schedule : [],
         extraItems,
-        extraHistory
+        extraHistory,
+        cookHistory: Array.isArray(parsed.cookHistory) ? parsed.cookHistory.slice(-25) : []
       };
     } catch (e) {
       console.error('Failed to load state:', e);
@@ -230,9 +232,24 @@
       .replace(/'/g, '&#39;');
   }
 
-  function showToast(msg, duration = 2600) {
+  function showToast(msg, duration = 2600, action = null) {
     const el = document.getElementById('toast');
-    el.textContent = msg;
+    el.innerHTML = '';
+    const span = document.createElement('span');
+    span.textContent = msg;
+    el.appendChild(span);
+    if (action && action.label && typeof action.onClick === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-undo-btn';
+      btn.textContent = action.label;
+      btn.addEventListener('click', () => {
+        clearTimeout(toastTimer);
+        el.classList.add('hidden');
+        action.onClick();
+      });
+      el.appendChild(btn);
+    }
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
@@ -1536,7 +1553,21 @@
   }
 
   // ---------- Render: Meals & Embedded Meal Calendar ----------
+  function renderUndoLastCookButton() {
+    const btn = document.getElementById('btnUndoLastCook');
+    if (!btn) return;
+    const hist = state.cookHistory || [];
+    if (!hist.length) {
+      btn.classList.add('hidden');
+      return;
+    }
+    const last = hist[hist.length - 1];
+    btn.classList.remove('hidden');
+    btn.title = `Undo cooking "${last.mealName}" and return ingredients to Pantry`;
+  }
+
   function renderMeals() {
+    renderUndoLastCookButton();
     const q = document.getElementById('mealSearch').value.trim().toLowerCase();
     const list = state.meals
       .filter((m) => !q || `${m.name} ${m.code} ${m.mealType} ${m.notes}`.toLowerCase().includes(q))
@@ -1583,25 +1614,142 @@
       .join('');
   }
 
-  function cookMealById(mealId) {
+  function restoreDeductionsToPantry(deductions, fallbackMealId = null, fallbackMealName = '') {
+    let restored = 0;
+    if (Array.isArray(deductions) && deductions.length) {
+      deductions.forEach((d) => {
+        const amt = Math.max(0, toNum(d.deducted, 0));
+        if (amt <= 0) return;
+        let inv = d.itemId ? state.inventory.find((i) => i.id === d.itemId) : null;
+        if (!inv && d.itemName) {
+          inv = state.inventory.find((i) => i.name.toLowerCase() === String(d.itemName).toLowerCase());
+        }
+        if (inv) {
+          inv.currentServings = Math.round((inv.currentServings + amt) * 100) / 100;
+          restored++;
+        }
+      });
+      return restored;
+    }
+    // Fallback for meals cooked before v12 (no per-cook deduction record stored)
+    const meal = state.meals.find(
+      (m) => (fallbackMealId && m.id === fallbackMealId) || (fallbackMealName && m.name.toLowerCase() === fallbackMealName.toLowerCase())
+    );
+    if (meal && Array.isArray(meal.ingredients)) {
+      meal.ingredients.forEach((ing) => {
+        const inv = state.inventory.find((i) => i.name.toLowerCase() === ing.ingredientName.toLowerCase());
+        if (inv) {
+          inv.currentServings = Math.round((inv.currentServings + ing.servingsUsed) * 100) / 100;
+          restored++;
+        }
+      });
+    }
+    return restored;
+  }
+
+  function cookMealById(mealId, scheduleEntry = null) {
     const meal = state.meals.find((m) => m.id === mealId);
     if (!meal) return false;
-    if (!meal.ingredients.length) {
-      showToast(`"${meal.name}" has no linked ingredients to deduct.`);
-      return true;
-    }
-    let deducted = 0;
+    const deductions = [];
     meal.ingredients.forEach((ing) => {
       const inv = state.inventory.find((i) => i.name.toLowerCase() === ing.ingredientName.toLowerCase());
       if (inv) {
-        inv.currentServings = Math.max(0, Math.round((inv.currentServings - ing.servingsUsed) * 100) / 100);
-        deducted++;
+        const before = inv.currentServings;
+        const after = Math.max(0, Math.round((before - ing.servingsUsed) * 100) / 100);
+        const actualDeducted = Math.round((before - after) * 100) / 100;
+        inv.currentServings = after;
+        if (actualDeducted > 0) {
+          deductions.push({ itemId: inv.id, itemName: inv.name, deducted: actualDeducted });
+        }
       }
     });
+
+    const record = {
+      id: uid('cook'),
+      mealId: meal.id,
+      mealName: meal.name,
+      scheduleId: scheduleEntry ? scheduleEntry.id : null,
+      cookedAt: new Date().toISOString(),
+      deductions
+    };
+
+    if (scheduleEntry) {
+      scheduleEntry.cooked = true;
+      scheduleEntry.cookRecordId = record.id;
+      scheduleEntry.deductions = deductions;
+    }
+
+    if (!Array.isArray(state.cookHistory)) state.cookHistory = [];
+    state.cookHistory.push(record);
+    if (state.cookHistory.length > 25) state.cookHistory = state.cookHistory.slice(-25);
+
     saveState();
     renderAll();
-    showToast(`Cooked "${meal.name}" — deducted ${deducted} ingredient${deducted === 1 ? '' : 's'}.`);
+
+    if (!meal.ingredients.length) {
+      showToast(`Cooked "${meal.name}" (no linked ingredients).`, 8000, {
+        label: 'Undo',
+        onClick: () => undoCookByRecordId(record.id)
+      });
+    } else {
+      showToast(
+        `Cooked "${meal.name}" — deducted ${deductions.length} ingredient${deductions.length === 1 ? '' : 's'}.`,
+        8000,
+        {
+          label: 'Undo',
+          onClick: () => undoCookByRecordId(record.id)
+        }
+      );
+    }
     return true;
+  }
+
+  function undoCookByRecordId(recordId) {
+    if (!Array.isArray(state.cookHistory)) return;
+    const idx = state.cookHistory.findIndex((r) => r.id === recordId);
+    if (idx < 0) return;
+    const record = state.cookHistory[idx];
+    state.cookHistory.splice(idx, 1);
+
+    const restored = restoreDeductionsToPantry(record.deductions, record.mealId, record.mealName);
+
+    if (record.scheduleId) {
+      const entry = state.schedule.find((s) => s.id === record.scheduleId);
+      if (entry) {
+        entry.cooked = false;
+        delete entry.deductions;
+        delete entry.cookRecordId;
+      }
+    }
+
+    saveState();
+    renderAll();
+    if (activeDayIso && !document.getElementById('dayModal').classList.contains('hidden')) {
+      openDayModal(activeDayIso);
+    }
+    showToast(`Undid "${record.mealName}" — returned ${restored} ingredient${restored === 1 ? '' : 's'} to Pantry.`);
+  }
+
+  function undoScheduledCook(scheduleId) {
+    const entry = state.schedule.find((s) => s.id === scheduleId);
+    if (!entry || !entry.cooked) return;
+
+    const restored = restoreDeductionsToPantry(entry.deductions, entry.mealId, entry.mealName);
+    entry.cooked = false;
+    const recId = entry.cookRecordId;
+    delete entry.deductions;
+    delete entry.cookRecordId;
+
+    if (Array.isArray(state.cookHistory)) {
+      state.cookHistory = state.cookHistory.filter(
+        (r) => r.scheduleId !== scheduleId && (!recId || r.id !== recId)
+      );
+    }
+
+    saveState();
+    renderAll();
+    if (activeDayIso) openDayModal(activeDayIso);
+    showToast(`Undid "${entry.mealName}" — returned ${restored} ingredient${restored === 1 ? '' : 's'} to Pantry.`);
   }
 
   function renderMealCalendar() {
@@ -1653,9 +1801,11 @@
               <span class="badge badge-ok">${escHtml(s.code || autoCode(s.mealName))}</span>
               ${s.cooked ? `<span class="badge badge-neutral">Cooked</span>` : ''}
             </div>
-            <div style="display:flex;gap:6px;">
-              ${!s.cooked ? `<button type="button" class="btn btn-sm" data-sched-cook="${escHtml(s.id)}">Cook</button>` : ''}
-              <button type="button" class="btn btn-danger btn-sm" data-sched-del="${escHtml(s.id)}">✕</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${!s.cooked
+                ? `<button type="button" class="btn btn-sm" data-sched-cook="${escHtml(s.id)}">Cook</button>`
+                : `<button type="button" class="btn btn-secondary btn-sm" data-sched-undo="${escHtml(s.id)}">↩️ Undo Cook</button>`}
+              <button type="button" class="btn btn-danger btn-sm" data-sched-del="${escHtml(s.id)}" aria-label="Remove meal">✕</button>
             </div>
           </div>
         `
@@ -2236,7 +2386,8 @@
           meals: Array.isArray(parsed.meals) ? parsed.meals.map(normalizeMeal) : [],
           schedule: Array.isArray(parsed.schedule) ? parsed.schedule : [],
           extraItems: Array.isArray(parsed.extraItems) ? parsed.extraItems.map(normalizeExtra) : [],
-          extraHistory: Array.isArray(parsed.extraHistory) ? parsed.extraHistory.map(normalizeExtraHistory) : []
+          extraHistory: Array.isArray(parsed.extraHistory) ? parsed.extraHistory.map(normalizeExtraHistory) : [],
+          cookHistory: Array.isArray(parsed.cookHistory) ? parsed.cookHistory.slice(-25) : []
         };
         saveState();
         applyThemeAndBg();
@@ -2857,6 +3008,11 @@
     // Meals
     document.getElementById('mealSearch').addEventListener('input', renderMeals);
     document.getElementById('btnCreateMeal').addEventListener('click', () => openMealModal(null));
+    document.getElementById('btnUndoLastCook').addEventListener('click', () => {
+      if (!state.cookHistory || !state.cookHistory.length) return;
+      const last = state.cookHistory[state.cookHistory.length - 1];
+      undoCookByRecordId(last.id);
+    });
     document.getElementById('btnAddMealIngRow').addEventListener('click', () => addMealIngredientRow('', 1));
 
     document.getElementById('mealsContainer').addEventListener('click', (e) => {
@@ -2963,20 +3119,38 @@
       if (cookBtn) {
         const entry = state.schedule.find((s) => s.id === cookBtn.dataset.schedCook);
         if (entry) {
-          cookMealById(entry.mealId);
-          entry.cooked = true;
-          saveState();
-          renderAll();
+          cookMealById(entry.mealId, entry);
           openDayModal(activeDayIso);
         }
         return;
       }
+      const undoBtn = e.target.closest('[data-sched-undo]');
+      if (undoBtn) {
+        undoScheduledCook(undoBtn.dataset.schedUndo);
+        return;
+      }
       const delBtn = e.target.closest('[data-sched-del]');
       if (delBtn) {
-        state.schedule = state.schedule.filter((s) => s.id !== delBtn.dataset.schedDel);
+        const entry = state.schedule.find((s) => s.id === delBtn.dataset.schedDel);
+        if (!entry) return;
+        let returnedCount = 0;
+        if (entry.cooked) {
+          const ok = window.confirm(`Remove "${entry.mealName}" from ${activeDayIso} and return its deducted ingredients to your Pantry?`);
+          if (!ok) return;
+          returnedCount = restoreDeductionsToPantry(entry.deductions, entry.mealId, entry.mealName);
+          if (Array.isArray(state.cookHistory)) {
+            state.cookHistory = state.cookHistory.filter(
+              (r) => r.scheduleId !== entry.id && (!entry.cookRecordId || r.id !== entry.cookRecordId)
+            );
+          }
+        }
+        state.schedule = state.schedule.filter((s) => s.id !== entry.id);
         saveState();
-        renderMealCalendar();
+        renderAll();
         openDayModal(activeDayIso);
+        if (entry.cooked) {
+          showToast(`Removed "${entry.mealName}" — returned ${returnedCount} ingredient${returnedCount === 1 ? '' : 's'} to Pantry.`);
+        }
       }
     });
 
