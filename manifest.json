@@ -1,13 +1,12 @@
 {
-  "name": "Shopping List",
+  "name": "Shopping List & Pantry Manager",
   "short_name": "Shopping List",
-  "description": "Pantry inventory with dual thresholds, meal planner, collapsible week/month calendar, seasonal themes, and store shopping lists.",
-  "start_url": "./index.html",
+  "description": "Household pantry inventory, meal planner, dinner calendar, and store-grouped shopping lists.",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f5f3ed",
-  "theme_color": "#1b4332",
-  "orientation": "any",
+  "background_color": "#f8faf8",
+  "theme_color": "#166534",
   "icons": [
     {
       "src": "icon-192.png",
