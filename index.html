@@ -6,16 +6,19 @@
   <meta name="theme-color" content="#166534" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Shopping List v10</title>
+  <title>Shopping List v11</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 </head>
 <body>
-  <!-- Manual-Only Update Banner (shown only after tapping Check for Updates in Settings) -->
+  <!-- Animated Holiday & Seasonal Background Canvas -->
+  <canvas id="bgCanvas" aria-hidden="true"></canvas>
+
+  <!-- Manual-Only Update Banner (minimal: version + Update / Dismiss) -->
   <div id="updateBanner" class="update-banner hidden" role="status" aria-live="polite">
-    <span id="updateBannerText" class="update-banner-text">A new version is available.</span>
+    <span id="updateBannerText" class="update-banner-text">New version available.</span>
     <div class="update-banner-actions">
       <button type="button" id="btnApplyUpdate" class="btn-banner-light">Update</button>
       <button type="button" id="btnDismissUpdate" class="btn-banner-ghost">Dismiss</button>
@@ -26,7 +29,7 @@
   <header class="app-header">
     <div class="brand">
       <h1>Shopping List</h1>
-      <span class="version-pill" id="headerVersion">v10</span>
+      <span class="version-pill" id="headerVersion">v11</span>
     </div>
     <div class="header-actions">
       <button type="button" id="btnThemeToggle" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">🌙</button>
@@ -43,7 +46,7 @@
     </div>
   </div>
 
-  <!-- Primary 4-Tab Navigation (Calendar embedded inside Household & Meals) -->
+  <!-- Primary 4-Tab Navigation -->
   <nav class="tab-bar" role="tablist">
     <button type="button" class="tab-btn active" data-tab="shopping" role="tab">
       🛒 List <span id="shoppingBadge" class="tab-badge hidden">0</span>
@@ -81,9 +84,9 @@
           <select id="invCategoryFilter" class="grow" aria-label="Filter pantry by category"></select>
           <select id="invStatusFilter" class="grow" aria-label="Filter pantry by status">
             <option value="all">All Statuses</option>
-            <option value="low">Warn + Urgent</option>
+            <option value="warn">Warning</option>
             <option value="urgent">Urgent Only</option>
-            <option value="ok">In Stock (OK)</option>
+            <option value="ok">In Stock</option>
           </select>
         </div>
       </div>
@@ -112,9 +115,10 @@
             <select id="hhCategoryFilter" class="grow" aria-label="Filter household by category"></select>
             <select id="hhStatusFilter" class="grow" aria-label="Filter household by status">
               <option value="all">All Statuses</option>
-              <option value="attention">Due Soon / Low / Urgent</option>
+              <option value="warn">Warning</option>
+              <option value="urgent">Urgent Only</option>
+              <option value="ok">In Stock</option>
               <option value="scheduled">Recurring Schedule Only</option>
-              <option value="ok">All Good (OK)</option>
             </select>
           </div>
         </div>
@@ -208,7 +212,17 @@
           <div class="form-grid-2">
             <div class="form-group">
               <label for="foodStore">Store</label>
-              <select id="foodStore"></select>
+              <select id="foodStore" data-store-select="food"></select>
+              <div id="foodNewStoreBox" class="inline-add-store hidden">
+                <div class="voice-input-wrap">
+                  <input type="text" id="foodNewStoreInput" placeholder="New store name..." autocomplete="off" />
+                  <button type="button" class="mic-btn" data-voice-target="foodNewStoreInput" data-voice-mode="title" title="Dictate store name" aria-label="Dictate store name">🎤</button>
+                </div>
+                <div class="inline-add-store-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" data-cancel-new-store="food">Cancel</button>
+                  <button type="button" class="btn btn-sm" data-save-new-store="food">Add Store</button>
+                </div>
+              </div>
             </div>
             <div class="form-group">
               <label for="foodCategory">Category</label>
@@ -226,7 +240,7 @@
             <div class="form-group">
               <label for="foodUnit">Unit Label</label>
               <div class="voice-input-wrap">
-                <input type="text" id="foodUnit" placeholder="servings, cups, legs, boxes" value="servings" />
+                <input type="text" id="foodUnit" placeholder="servings, cups, bottles, boxes" value="servings" />
                 <button type="button" class="mic-btn" data-voice-target="foodUnit" data-voice-mode="lower" title="Dictate unit" aria-label="Dictate unit">🎤</button>
               </div>
             </div>
@@ -294,7 +308,17 @@
           <div class="form-grid-2">
             <div class="form-group">
               <label for="hhStore">Store</label>
-              <select id="hhStore"></select>
+              <select id="hhStore" data-store-select="hh"></select>
+              <div id="hhNewStoreBox" class="inline-add-store hidden">
+                <div class="voice-input-wrap">
+                  <input type="text" id="hhNewStoreInput" placeholder="New store name..." autocomplete="off" />
+                  <button type="button" class="mic-btn" data-voice-target="hhNewStoreInput" data-voice-mode="title" title="Dictate store name" aria-label="Dictate store name">🎤</button>
+                </div>
+                <div class="inline-add-store-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" data-cancel-new-store="hh">Cancel</button>
+                  <button type="button" class="btn btn-sm" data-save-new-store="hh">Add Store</button>
+                </div>
+              </div>
             </div>
             <div class="form-group">
               <label for="hhCategory">Category</label>
@@ -490,7 +514,17 @@
           <input type="hidden" id="extraId" />
           <div class="form-group">
             <label for="extraStore">Store</label>
-            <select id="extraStore"></select>
+            <select id="extraStore" data-store-select="extra"></select>
+            <div id="extraNewStoreBox" class="inline-add-store hidden">
+              <div class="voice-input-wrap">
+                <input type="text" id="extraNewStoreInput" placeholder="New store name..." autocomplete="off" />
+                <button type="button" class="mic-btn" data-voice-target="extraNewStoreInput" data-voice-mode="title" title="Dictate store name" aria-label="Dictate store name">🎤</button>
+              </div>
+              <div class="inline-add-store-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-cancel-new-store="extra">Cancel</button>
+                <button type="button" class="btn btn-sm" data-save-new-store="extra">Add Store</button>
+              </div>
+            </div>
           </div>
 
           <!-- Previously Purchased at Selected Store (shown in Add mode) -->
@@ -574,12 +608,38 @@
       <div class="modal-body">
         <div class="settings-section">
           <h3>App Updates (Manual Only)</h3>
-          <p class="settings-note">Current version: <strong id="settingsVersionText">v10</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
+          <p class="settings-note">Current version: <strong id="settingsVersionText">v11</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="btnCheckUpdates" class="btn">Check for Updates</button>
             <span id="updateCheckStatus" class="settings-note"></span>
           </div>
         </div>
+
+        <!-- Collapsible: Backgrounds & Themes -->
+        <details class="settings-details" id="settingsThemeDetails">
+          <summary>🎨 Backgrounds &amp; Themes</summary>
+          <div class="settings-details-body">
+            <div id="bgThemeGrid" class="theme-grid"></div>
+            <label class="check-label">
+              <input type="checkbox" id="chkBgAnimate" checked />
+              Animate seasonal/holiday backgrounds
+            </label>
+          </div>
+        </details>
+
+        <!-- Collapsible: Custom Stores -->
+        <details class="settings-details" id="settingsStoresDetails">
+          <summary>🏪 Custom Stores</summary>
+          <div class="settings-details-body">
+            <p class="settings-note">Add your own stores here or directly from any Store dropdown.</p>
+            <div class="voice-input-wrap">
+              <input type="text" id="settingsNewStoreInput" placeholder="e.g., WinCo, Albertsons, Target" autocomplete="off" />
+              <button type="button" class="mic-btn" data-voice-target="settingsNewStoreInput" data-voice-mode="title" title="Dictate store name" aria-label="Dictate store name">🎤</button>
+              <button type="button" id="btnSettingsAddStore" class="btn btn-sm">+ Add</button>
+            </div>
+            <div id="settingsCustomStoresList" class="store-tags-wrap"></div>
+          </div>
+        </details>
 
         <div class="settings-section">
           <h3>Excel Spreadsheet (.xlsx)</h3>
@@ -594,7 +654,7 @@
 
         <div class="settings-section">
           <h3>JSON Backup &amp; Restore</h3>
-          <p class="settings-note">Saves Pantry, Household schedules, Meals, Calendars, and Remembered Extra Items for syncing between iPad and Android.</p>
+          <p class="settings-note">Saves Pantry, Household schedules, Meals, Calendars, Custom Stores, Themes, and Remembered Extra Items.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btnExportJson" class="btn btn-secondary btn-sm">💾 Export JSON Backup</button>
             <button type="button" id="btnImportJson" class="btn btn-secondary btn-sm">📂 Restore JSON Backup</button>

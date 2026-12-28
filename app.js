@@ -1,8 +1,9 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v10';
+  const APP_VERSION = 'v11';
   const STORAGE_KEY = 'shopping_list_pwa_v1';
+  const ADD_NEW_STORE_VAL = '__ADD_NEW_STORE__';
 
   const DEFAULT_PANTRY_STORES = ['Costco', "Trader Joe's", 'Fred Meyer', 'Walmart', 'Other'];
   const DEFAULT_HOUSEHOLD_STORES = ['Amazon', 'Home Depot', "Lowe's", 'Ace Hardware', 'Walmart', 'Costco', 'Fred Meyer', "Trader Joe's", 'Other'];
@@ -24,17 +25,32 @@
     'Other'
   ];
 
+  const BG_THEMES = [
+    { id: 'default',    name: 'Default',         sub: 'Forest Green • Static',     animated: false, icon: '🌿' },
+    { id: 'royal-gold', name: 'Royal Blue & Gold', sub: 'Classic • Static',        animated: false, icon: '👑' },
+    { id: 'christmas',  name: 'Christmas',       sub: 'Evergreen • Snowflakes',    animated: true,  icon: '🎄' },
+    { id: 'winter',     name: 'Winter',          sub: 'Frost Blue • Snowfall',     animated: true,  icon: '❄️' },
+    { id: 'spring',     name: 'Spring / Easter', sub: 'Meadow • Cherry Blossoms',  animated: true,  icon: '🌸' },
+    { id: 'july4',      name: '4th of July',     sub: 'Navy • Stars & Sparkles',   animated: true,  icon: '🎆' },
+    { id: 'autumn',     name: 'Autumn',          sub: 'Harvest • Falling Leaves',  animated: true,  icon: '🍁' }
+  ];
+
   // ---------- State ----------
   let state = loadState();
   let activeTab = 'shopping';
-  let activeHouseholdView = 'items';  // 'items' | 'calendar'
-  let activeMealsView = 'list';       // 'list' | 'calendar'
+  let activeHouseholdView = 'items';
+  let activeMealsView = 'list';
   let activeShopStore = 'All';
   let collapsedStores = {};
-  let shopChecked = {};               // key -> boolean
-  let shopPkgCounts = {};             // key -> integer >= 1
-  let extraHistorySel = {};           // histId -> { checked: boolean, qty: number }
+  let shopChecked = {};
+  let shopPkgCounts = {};
+  let extraHistorySel = {};
   let reminderDismissed = false;
+  let hhDueDateManuallyEdited = false;
+
+  // Cursor position tracker for non-erasing voice dictation
+  const cursorMap = {};
+  const prevStoreValue = { food: 'Costco', hh: 'Amazon', extra: 'Costco' };
 
   const nowDate = new Date();
   let mealCalYear = nowDate.getFullYear();
@@ -58,12 +74,15 @@
     return {
       version: APP_VERSION,
       theme: 'light',
+      bgTheme: 'default',
+      bgAnimate: true,
+      customStores: [],
       inventory: [],
-      household: [],     // Non-food & maintenance items
+      household: [],
       meals: [],
-      schedule: [],      // Meal calendar entries
-      extraItems: [],    // Active manual shopping items
-      extraHistory: []   // Remembered manual extra items per store
+      schedule: [],
+      extraItems: [],
+      extraHistory: []
     };
   }
 
@@ -80,9 +99,17 @@
           extraHistory.push(normalizeExtraHistory({ name: ex.name, store: ex.store, notes: ex.notes }));
         }
       });
+      const validThemeIds = new Set(BG_THEMES.map((t) => t.id));
+      const bgTheme = validThemeIds.has(parsed.bgTheme) ? parsed.bgTheme : 'default';
+      const customStores = Array.isArray(parsed.customStores)
+        ? Array.from(new Set(parsed.customStores.map((s) => String(s || '').trim()).filter(Boolean)))
+        : [];
       return {
         ...base,
         ...parsed,
+        bgTheme,
+        bgAnimate: parsed.bgAnimate !== undefined ? Boolean(parsed.bgAnimate) : true,
+        customStores,
         inventory: Array.isArray(parsed.inventory) ? parsed.inventory.map(normalizeInvItem) : [],
         household: Array.isArray(parsed.household) ? parsed.household.map(normalizeHouseholdItem) : [],
         meals: Array.isArray(parsed.meals) ? parsed.meals.map(normalizeMeal) : [],
@@ -211,6 +238,296 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
   }
 
+  // ---------- High-Detail SVG-Sprite Animated Background Engine ----------
+  const bgCanvas = document.getElementById('bgCanvas');
+  const bgCtx = bgCanvas ? bgCanvas.getContext('2d') : null;
+  let bgParticles = [];
+  let bgSprites = [];
+  let bgRafId = null;
+  let bgLastTime = 0;
+
+  function svgToImage(svgMarkup) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup);
+    });
+  }
+
+  function makeSnowflakeSvg(variant, strokeColor, glowColor) {
+    // 3 intricate 6-point crystalline snowflake designs
+    let arms = '';
+    for (let i = 0; i < 6; i++) {
+      const deg = i * 60;
+      if (variant === 0) {
+        arms += `<g transform="rotate(${deg} 64 64)">
+          <line x1="64" y1="64" x2="64" y2="10" stroke="${strokeColor}" stroke-width="3.2" stroke-linecap="round"/>
+          <line x1="64" y1="24" x2="52" y2="14" stroke="${strokeColor}" stroke-width="2.4" stroke-linecap="round"/>
+          <line x1="64" y1="24" x2="76" y2="14" stroke="${strokeColor}" stroke-width="2.4" stroke-linecap="round"/>
+          <line x1="64" y1="38" x2="48" y2="25" stroke="${strokeColor}" stroke-width="2.4" stroke-linecap="round"/>
+          <line x1="64" y1="38" x2="80" y2="25" stroke="${strokeColor}" stroke-width="2.4" stroke-linecap="round"/>
+          <line x1="64" y1="50" x2="55" y2="43" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/>
+          <line x1="64" y1="50" x2="73" y2="43" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/>
+        </g>`;
+      } else if (variant === 1) {
+        arms += `<g transform="rotate(${deg} 64 64)">
+          <line x1="64" y1="64" x2="64" y2="12" stroke="${strokeColor}" stroke-width="2.8" stroke-linecap="round"/>
+          <polygon points="64,12 58,24 64,30 70,24" fill="${glowColor}" stroke="${strokeColor}" stroke-width="1.6"/>
+          <line x1="64" y1="38" x2="50" y2="30" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round"/>
+          <line x1="64" y1="38" x2="78" y2="30" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="64" cy="10" r="2.6" fill="${strokeColor}"/>
+        </g>`;
+      } else {
+        arms += `<g transform="rotate(${deg} 64 64)">
+          <line x1="64" y1="64" x2="64" y2="14" stroke="${strokeColor}" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M64 32 L54 22 M64 32 L74 22 M64 46 L52 38 M64 46 L76 38" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="54" cy="22" r="2" fill="${strokeColor}"/>
+          <circle cx="74" cy="22" r="2" fill="${strokeColor}"/>
+        </g>`;
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+      <circle cx="64" cy="64" r="9" fill="${glowColor}" stroke="${strokeColor}" stroke-width="2"/>
+      ${arms}
+    </svg>`;
+  }
+
+  function makeBlossomSvg(variant) {
+    if (variant === 0) {
+      let petals = '';
+      for (let i = 0; i < 5; i++) {
+        petals += `<g transform="rotate(${i * 72} 64 64)">
+          <path d="M64 56 C50 38 48 16 64 12 C80 16 78 38 64 56 Z" fill="#fbcfe8" stroke="#f472b6" stroke-width="1.8"/>
+          <path d="M64 54 C59 38 60 24 64 18" stroke="#ec4899" stroke-width="1.2" fill="none" opacity="0.55"/>
+        </g>`;
+      }
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+        ${petals}
+        <circle cx="64" cy="64" r="9" fill="#fde047" stroke="#f59e0b" stroke-width="1.6"/>
+        <circle cx="59" cy="59" r="1.8" fill="#d97706"/>
+        <circle cx="69" cy="60" r="1.8" fill="#d97706"/>
+        <circle cx="64" cy="69" r="1.8" fill="#d97706"/>
+      </svg>`;
+    }
+    const fill = variant === 1 ? '#f9a8d4' : '#fce7f3';
+    const stroke = variant === 1 ? '#ec4899' : '#f472b6';
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+      <path d="M48 84 C26 62 24 26 48 12 C72 26 70 62 48 84 Z" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
+      <path d="M48 78 C45 55 46 34 48 18" stroke="${stroke}" stroke-width="1.4" fill="none" opacity="0.5"/>
+    </svg>`;
+  }
+
+  function makeStarSvg(fill, stroke, isSparkle) {
+    if (isSparkle) {
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+        <path d="M48 6 L55 41 L90 48 L55 55 L48 90 L41 55 L6 48 L41 41 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>
+        <circle cx="48" cy="48" r="5" fill="#ffffff" opacity="0.85"/>
+      </svg>`;
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112">
+      <polygon points="56,8 69,39 103,42 77,64 85,98 56,80 27,98 35,64 9,42 43,39" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>
+      <polygon points="56,22 64,43 86,45 69,59 74,81 56,69 38,81 43,59 26,45 48,43" fill="#ffffff" opacity="0.28"/>
+    </svg>`;
+  }
+
+  function makeLeafSvg(kind, fill1, fill2, veinColor) {
+    if (kind === 'maple') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="${fill1}"/>
+            <stop offset="100%" stop-color="${fill2}"/>
+          </linearGradient>
+        </defs>
+        <path d="M64 10 L74 36 L98 28 L86 50 L114 58 L90 72 L98 92 L72 86 L64 104 L56 86 L30 92 L38 72 L14 58 L42 50 L30 28 L54 36 Z" fill="url(#g)" stroke="${veinColor}" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M64 118 L64 20 M64 78 L96 60 M64 78 L32 60 M64 56 L88 34 M64 56 L40 34" stroke="${veinColor}" stroke-width="2" stroke-linecap="round" fill="none" opacity="0.75"/>
+      </svg>`;
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+      <defs>
+        <linearGradient id="go" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="${fill1}"/>
+          <stop offset="100%" stop-color="${fill2}"/>
+        </linearGradient>
+      </defs>
+      <path d="M64 12 C76 16 78 30 70 36 C86 34 94 46 82 56 C96 60 94 76 78 78 C86 88 76 98 64 96 C52 98 42 88 50 78 C34 76 32 60 46 56 C34 46 42 34 58 36 C50 30 52 16 64 12 Z" fill="url(#go)" stroke="${veinColor}" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M64 116 L64 20 M64 74 L82 64 M64 74 L46 64 M64 52 L78 42 M64 52 L50 42" stroke="${veinColor}" stroke-width="2" stroke-linecap="round" fill="none" opacity="0.75"/>
+    </svg>`;
+  }
+
+  async function buildSpritesForTheme(themeId, isDark) {
+    if (themeId === 'christmas') {
+      const s = isDark ? '#e6f7ed' : '#14532d';
+      const g = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.85)';
+      const s2 = isDark ? '#ffffff' : '#166534';
+      return (await Promise.all([
+        svgToImage(makeSnowflakeSvg(0, s, g)),
+        svgToImage(makeSnowflakeSvg(1, s2, g)),
+        svgToImage(makeSnowflakeSvg(2, isDark ? '#fde68a' : '#15803d', g))
+      ])).filter(Boolean);
+    }
+    if (themeId === 'winter') {
+      const s = isDark ? '#e0f2fe' : '#0284c7';
+      const s2 = isDark ? '#bae6fd' : '#0369a1';
+      const g = isDark ? 'rgba(224,242,254,0.22)' : 'rgba(255,255,255,0.9)';
+      return (await Promise.all([
+        svgToImage(makeSnowflakeSvg(0, s, g)),
+        svgToImage(makeSnowflakeSvg(1, s2, g)),
+        svgToImage(makeSnowflakeSvg(2, isDark ? '#ffffff' : '#38bdf8', g))
+      ])).filter(Boolean);
+    }
+    if (themeId === 'spring') {
+      return (await Promise.all([
+        svgToImage(makeBlossomSvg(0)),
+        svgToImage(makeBlossomSvg(1)),
+        svgToImage(makeBlossomSvg(2))
+      ])).filter(Boolean);
+    }
+    if (themeId === 'july4') {
+      return (await Promise.all([
+        svgToImage(makeStarSvg('#f59e0b', '#b45309', false)),
+        svgToImage(makeStarSvg(isDark ? '#f8fafc' : '#1e3a8a', isDark ? '#93c5fd' : '#172554', false)),
+        svgToImage(makeStarSvg('#dc2626', '#991b1b', false)),
+        svgToImage(makeStarSvg('#fde047', '#d97706', true))
+      ])).filter(Boolean);
+    }
+    if (themeId === 'autumn') {
+      return (await Promise.all([
+        svgToImage(makeLeafSvg('maple', '#dc2626', '#991b1b', '#7f1d1d')),
+        svgToImage(makeLeafSvg('maple', '#f59e0b', '#d97706', '#78350f')),
+        svgToImage(makeLeafSvg('oak', '#ea580c', '#9a3412', '#7c2d12')),
+        svgToImage(makeLeafSvg('oak', '#eab308', '#ca8a04', '#713f12'))
+      ])).filter(Boolean);
+    }
+    return [];
+  }
+
+  function resizeBgCanvas() {
+    if (!bgCanvas || !bgCtx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    bgCanvas.width = Math.floor(window.innerWidth * dpr);
+    bgCanvas.height = Math.floor(window.innerHeight * dpr);
+    bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function spawnParticles(themeId, count) {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const list = [];
+    for (let i = 0; i < count; i++) {
+      const depth = 0.45 + Math.random() * 0.75;
+      const baseSize = themeId === 'autumn' ? 28 : themeId === 'spring' ? 24 : 26;
+      list.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        size: baseSize * depth,
+        speedY: (18 + Math.random() * 26) * depth,
+        swayAmp: 12 + Math.random() * 26,
+        swayFreq: 0.4 + Math.random() * 0.8,
+        swayPhase: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 0.9,
+        flutterPhase: Math.random() * Math.PI * 2,
+        flutterSpeed: themeId === 'autumn' || themeId === 'spring' ? 1.2 + Math.random() * 1.4 : 0,
+        alpha: 0.28 + depth * 0.34,
+        spriteIdx: Math.floor(Math.random() * Math.max(1, bgSprites.length))
+      });
+    }
+    return list;
+  }
+
+  function stopBgAnimation() {
+    if (bgRafId) {
+      cancelAnimationFrame(bgRafId);
+      bgRafId = null;
+    }
+    if (bgCtx && bgCanvas) {
+      bgCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    }
+  }
+
+  function bgLoop(ts) {
+    if (!bgCtx || !bgCanvas || document.visibilityState === 'hidden') {
+      bgRafId = null;
+      return;
+    }
+    const dt = bgLastTime ? Math.min(0.05, (ts - bgLastTime) / 1000) : 0.016;
+    bgLastTime = ts;
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    bgCtx.clearRect(0, 0, w, h);
+
+    for (let i = 0; i < bgParticles.length; i++) {
+      const p = bgParticles[i];
+      const sprite = bgSprites[p.spriteIdx];
+      if (!sprite) continue;
+
+      p.y += p.speedY * dt;
+      p.swayPhase += p.swayFreq * dt;
+      p.rot += p.rotSpeed * dt;
+      if (p.flutterSpeed) p.flutterPhase += p.flutterSpeed * dt;
+
+      const drawX = p.x + Math.sin(p.swayPhase) * p.swayAmp;
+      if (p.y > h + p.size) {
+        p.y = -p.size;
+        p.x = Math.random() * w;
+      }
+
+      bgCtx.save();
+      bgCtx.globalAlpha = p.alpha;
+      bgCtx.translate(drawX, p.y);
+      bgCtx.rotate(p.rot);
+      if (p.flutterSpeed) {
+        const sx = 0.55 + 0.45 * Math.cos(p.flutterPhase);
+        bgCtx.scale(sx, 1);
+      }
+      bgCtx.drawImage(sprite, -p.size / 2, -p.size / 2, p.size, p.size);
+      bgCtx.restore();
+    }
+
+    bgRafId = requestAnimationFrame(bgLoop);
+  }
+
+  async function refreshBgAnimation() {
+    stopBgAnimation();
+    const themeMeta = BG_THEMES.find((t) => t.id === state.bgTheme) || BG_THEMES[0];
+    if (!themeMeta.animated || !state.bgAnimate || !bgCanvas || !bgCtx) return;
+
+    resizeBgCanvas();
+    const isDark = state.theme === 'dark';
+    bgSprites = await buildSpritesForTheme(state.bgTheme, isDark);
+    if (!bgSprites.length) return;
+
+    const count = window.innerWidth < 600 ? 22 : 34;
+    bgParticles = spawnParticles(state.bgTheme, count);
+    bgLastTime = 0;
+    bgRafId = requestAnimationFrame(bgLoop);
+  }
+
+  function applyThemeAndBg() {
+    document.documentElement.setAttribute('data-theme', state.theme === 'dark' ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-bg-theme', state.bgTheme || 'default');
+    document.getElementById('btnThemeToggle').textContent = state.theme === 'dark' ? '☀️' : '🌙';
+    const chk = document.getElementById('chkBgAnimate');
+    if (chk) chk.checked = Boolean(state.bgAnimate);
+    renderBgThemeGrid();
+    refreshBgAnimation();
+  }
+
+  function renderBgThemeGrid() {
+    const grid = document.getElementById('bgThemeGrid');
+    if (!grid) return;
+    grid.innerHTML = BG_THEMES.map(
+      (t) => `
+      <button type="button" class="theme-card ${state.bgTheme === t.id ? 'active' : ''}" data-select-bg="${escHtml(t.id)}">
+        <span class="theme-card-title">${t.icon} ${escHtml(t.name)}</span>
+        <span class="theme-card-sub">${escHtml(t.sub)}</span>
+      </button>`
+    ).join('');
+  }
+
   // ---------- Date Helpers ----------
   function todayIsoLocal() {
     const d = new Date();
@@ -288,18 +605,21 @@
 
   function getAllPantryStores() {
     const set = new Set(DEFAULT_PANTRY_STORES);
+    state.customStores.forEach((s) => s && set.add(s));
     state.inventory.forEach((i) => i.store && set.add(i.store));
     return Array.from(set);
   }
 
   function getAllHouseholdStores() {
     const set = new Set(DEFAULT_HOUSEHOLD_STORES);
+    state.customStores.forEach((s) => s && set.add(s));
     state.household.forEach((h) => h.store && set.add(h.store));
     return Array.from(set);
   }
 
   function getAllStoresCombined() {
     const set = new Set([...DEFAULT_PANTRY_STORES, ...DEFAULT_HOUSEHOLD_STORES]);
+    state.customStores.forEach((s) => s && set.add(s));
     state.inventory.forEach((i) => i.store && set.add(i.store));
     state.household.forEach((h) => h.store && set.add(h.store));
     state.extraItems.forEach((e) => e.store && set.add(e.store));
@@ -319,12 +639,47 @@
     return Array.from(set);
   }
 
-  function populateSelectWithValue(selectEl, optionsList, selectedVal, fallbackVal) {
+  function addCustomStoreName(rawName) {
+    const clean = String(rawName || '').trim();
+    if (!clean) return null;
+    const all = getAllStoresCombined();
+    const existing = all.find((s) => s.toLowerCase() === clean.toLowerCase());
+    if (existing) return existing;
+    state.customStores.push(clean);
+    saveState();
+    return clean;
+  }
+
+  function populateSelectWithValue(selectEl, optionsList, selectedVal, fallbackVal, includeAddStore = false) {
     const list = Array.from(new Set(optionsList.filter(Boolean)));
     const target = selectedVal || fallbackVal;
-    if (target && !list.includes(target)) list.push(target);
-    selectEl.innerHTML = list.map((opt) => `<option value="${escHtml(opt)}">${escHtml(opt)}</option>`).join('');
-    selectEl.value = target || list[0] || '';
+    if (target && target !== ADD_NEW_STORE_VAL && !list.includes(target)) list.push(target);
+    let html = list.map((opt) => `<option value="${escHtml(opt)}">${escHtml(opt)}</option>`).join('');
+    if (includeAddStore) {
+      html += `<option value="${ADD_NEW_STORE_VAL}">+ Add New Store...</option>`;
+    }
+    selectEl.innerHTML = html;
+    selectEl.value = target && target !== ADD_NEW_STORE_VAL ? target : list[0] || '';
+  }
+
+  function renderSettingsCustomStores() {
+    const el = document.getElementById('settingsCustomStoresList');
+    if (!el) return;
+    if (!state.customStores.length) {
+      el.innerHTML = `<span class="settings-note">No custom stores added yet.</span>`;
+      return;
+    }
+    el.innerHTML = state.customStores
+      .slice()
+      .sort((a, b) => a.localeCompare(b))
+      .map(
+        (st) => `
+        <span class="store-tag">
+          🏪 ${escHtml(st)}
+          <button type="button" data-del-custom-store="${escHtml(st)}" title="Remove custom store" aria-label="Remove ${escHtml(st)}">✕</button>
+        </span>`
+      )
+      .join('');
   }
 
   // ---------- Modal Floating Scroll Arrows (Non-Overlapping) ----------
@@ -342,14 +697,6 @@
 
   function refreshAllOpenModalFabs() {
     document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(refreshModalScrollFabs);
-  }
-
-  // ---------- Theme ----------
-  function applyTheme(theme) {
-    state.theme = theme === 'dark' ? 'dark' : 'light';
-    document.documentElement.setAttribute('data-theme', state.theme);
-    document.getElementById('btnThemeToggle').textContent = state.theme === 'dark' ? '☀️' : '🌙';
-    saveState();
   }
 
   // ---------- Tabs & Embedded Sub-Views ----------
@@ -386,8 +733,15 @@
     else renderMeals();
   }
 
-  // ---------- Voice Dictation (Dedicated Mic, Suppresses Auto Keyboard) ----------
-  function cleanTranscript(raw, mode) {
+  // ---------- Cursor-Aware Voice Dictation (Inserts Without Erasing) ----------
+  function saveCursorForInput(input) {
+    if (!input || !input.id) return;
+    if (typeof input.selectionStart === 'number' && typeof input.selectionEnd === 'number') {
+      cursorMap[input.id] = { start: input.selectionStart, end: input.selectionEnd };
+    }
+  }
+
+  function cleanTranscriptForInsert(raw, mode, isMidSentence) {
     let text = String(raw || '').trim().replace(/[.。]+$/, '').trim();
     if (!text) return '';
     if (mode === 'code') return text.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
@@ -402,6 +756,11 @@
           return lower.charAt(0).toUpperCase() + lower.slice(1);
         })
         .join(' ');
+    }
+    if (isMidSentence) {
+      // Keep mid-sentence insertions lowercase unless it's standalone "I"
+      if (/^I(\b|')/.test(text)) return text;
+      return text.charAt(0).toLowerCase() + text.slice(1);
     }
     return text.charAt(0).toUpperCase() + text.slice(1);
   }
@@ -434,6 +793,12 @@
     const input = document.getElementById(targetId);
     if (!input) return;
 
+    // Capture cursor position if this input is currently focused before we blur it
+    if (document.activeElement === input) {
+      saveCursorForInput(input);
+    }
+
+    // Blur so mobile/iPad suppresses the on-screen keyboard while dictating
     if (document.activeElement && document.activeElement.blur) {
       document.activeElement.blur();
     }
@@ -450,11 +815,35 @@
 
     rec.onresult = (event) => {
       const spoken = event.results?.[0]?.[0]?.transcript || '';
-      const cleaned = cleanTranscript(spoken, mode);
-      if (cleaned) {
-        input.value = cleaned;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      }
+      if (!spoken.trim()) return;
+
+      const val = input.value || '';
+      const saved = cursorMap[input.id];
+      const start = saved ? Math.max(0, Math.min(saved.start, val.length)) : val.length;
+      const end = saved ? Math.max(start, Math.min(saved.end, val.length)) : val.length;
+
+      const before = val.slice(0, start);
+      const after = val.slice(end);
+      const beforeTrim = before.trimEnd();
+      const isMidSentence = beforeTrim.length > 0 && !/[.!?]$/.test(beforeTrim);
+
+      const cleaned = cleanTranscriptForInsert(spoken, mode, isMidSentence);
+      if (!cleaned) return;
+
+      const needLeadSpace = mode !== 'code' && before.length > 0 && !/\s$/.test(before);
+      const needTrailSpace = mode !== 'code' && after.length > 0 && !/^\s/.test(after);
+      const lead = needLeadSpace ? ' ' : '';
+      const trail = needTrailSpace ? ' ' : '';
+
+      const nextVal = before + lead + cleaned + trail + after;
+      const newCursor = before.length + lead.length + cleaned.length;
+
+      input.value = mode === 'code' ? nextVal.slice(0, 8) : nextVal;
+      cursorMap[input.id] = {
+        start: Math.min(newCursor, input.value.length),
+        end: Math.min(newCursor, input.value.length)
+      };
+      input.dispatchEvent(new Event('input', { bubbles: true }));
     };
 
     rec.onerror = (event) => {
@@ -473,7 +862,7 @@
     }
   }
 
-  // ---------- Startup Reminder Banner (Household Due Within Lead Time) ----------
+  // ---------- Startup Reminder Banner ----------
   function renderReminderBanner() {
     const dueItems = state.household
       .map((h) => ({ h, info: getHouseholdStatusInfo(h) }))
@@ -577,7 +966,6 @@
   function getShoppingEntries() {
     const entries = [];
 
-    // 1. Pantry items at Warn or Urgent
     state.inventory.forEach((item) => {
       const status = getItemStatus(item);
       if (status === 'warn' || status === 'urgent') {
@@ -599,7 +987,6 @@
       }
     });
 
-    // 2. Household items that are low on stock OR due soon/overdue with no spares
     state.household.forEach((h) => {
       const info = getHouseholdStatusInfo(h);
       if (info.needsShopping) {
@@ -626,7 +1013,6 @@
       }
     });
 
-    // 3. Manual Extra items
     state.extraItems.forEach((ex) => {
       const key = `ext:${ex.id}`;
       if (!shopPkgCounts[key]) shopPkgCounts[key] = ex.qty || 1;
@@ -707,7 +1093,7 @@
               e.status === 'urgent'
                 ? `<span class="badge badge-urgent">Urgent</span>`
                 : e.status === 'warn'
-                ? `<span class="badge badge-warn">Low / Due</span>`
+                ? `<span class="badge badge-warn">Warning</span>`
                 : `<span class="badge badge-neutral">Extra</span>`;
 
             const typeBadge = e.type === 'household' ? `<span class="badge badge-info">🏠 Household</span>` : '';
@@ -848,7 +1234,7 @@
         if (storeF !== 'all' && item.store !== storeF) return false;
         if (catF !== 'all' && item.category !== catF) return false;
         const st = getItemStatus(item);
-        if (statusF === 'low' && st === 'ok') return false;
+        if (statusF === 'warn' && st !== 'warn') return false;
         if (statusF === 'urgent' && st !== 'urgent') return false;
         if (statusF === 'ok' && st !== 'ok') return false;
         return true;
@@ -868,8 +1254,8 @@
           status === 'urgent'
             ? `<span class="badge badge-urgent">Urgent</span>`
             : status === 'warn'
-            ? `<span class="badge badge-warn">Low</span>`
-            : `<span class="badge badge-ok">OK</span>`;
+            ? `<span class="badge badge-warn">Warning</span>`
+            : `<span class="badge badge-ok">In Stock</span>`;
         const unit = item.unit || 'servings';
         return `
           <div class="card status-${status}">
@@ -930,16 +1316,17 @@
         if (storeF !== 'all' && h.store !== storeF) return false;
         if (catF !== 'all' && h.category !== catF) return false;
         const info = getHouseholdStatusInfo(h);
-        if (statusF === 'attention' && info.overall === 'ok') return false;
-        if (statusF === 'scheduled' && !h.hasSchedule) return false;
+        if (statusF === 'warn' && info.overall !== 'warn') return false;
+        if (statusF === 'urgent' && info.overall !== 'urgent') return false;
         if (statusF === 'ok' && info.overall !== 'ok') return false;
+        if (statusF === 'scheduled' && !h.hasSchedule) return false;
         return true;
       })
       .sort((a, b) => a.name.localeCompare(b.name));
 
     const container = document.getElementById('householdContainer');
     if (!list.length) {
-      container.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No household items yet. Tap <strong>+ Add Household Item</strong> to track furnace filters, water filters, light bulbs, cleaning, or lawn &amp; garden supplies.</div>`;
+      container.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No household items match. Tap <strong>+ Add Household Item</strong> to track furnace filters, water filters, light bulbs, cleaning, or lawn &amp; garden supplies.</div>`;
       return;
     }
 
@@ -950,10 +1337,10 @@
         if (info.dueState === 'overdue') badges.push(`<span class="badge badge-urgent">${formatDuePhrase(info.daysUntil)}</span>`);
         else if (info.dueState === 'soon') badges.push(`<span class="badge badge-warn">${formatDuePhrase(info.daysUntil)}</span>`);
         if (h.trackStock) {
-          if (info.stockState === 'urgent') badges.push(`<span class="badge badge-urgent">Urgent Stock</span>`);
-          else if (info.stockState === 'warn') badges.push(`<span class="badge badge-warn">Low Stock</span>`);
+          if (info.stockState === 'urgent') badges.push(`<span class="badge badge-urgent">Urgent</span>`);
+          else if (info.stockState === 'warn') badges.push(`<span class="badge badge-warn">Warning</span>`);
         }
-        if (!badges.length) badges.push(`<span class="badge badge-ok">OK</span>`);
+        if (!badges.length) badges.push(`<span class="badge badge-ok">In Stock</span>`);
 
         const unit = h.unit || 'items';
         const schedLine = h.hasSchedule && h.nextDueDate
@@ -1005,8 +1392,7 @@
   function markHouseholdReplaced(id) {
     const h = state.household.find((x) => x.id === id);
     if (!h || !h.hasSchedule || !h.nextDueDate) return;
-    const baseDate = h.nextDueDate;
-    h.nextDueDate = addMonthsIso(baseDate, h.intervalMonths);
+    h.nextDueDate = addMonthsIso(h.nextDueDate, h.intervalMonths);
     if (h.trackStock && h.currentQty > 0) {
       h.currentQty = Math.max(0, Math.round((h.currentQty - 1) * 100) / 100);
     }
@@ -1015,7 +1401,7 @@
     showToast(`Marked "${h.name}" replaced — next due ${h.nextDueDate}.`);
   }
 
-  // ---------- Render: Household Calendar (Recurring & Future Projected Cycles) ----------
+  // ---------- Render: Household Calendar ----------
   function getHouseholdEventsForMonth(year, month) {
     const events = [];
     const targetMonthKey = year * 12 + month;
@@ -1292,12 +1678,71 @@
     refreshAllOpenModalFabs();
   }
 
+  // ---------- Inline Custom Store UI Helpers ----------
+  function hideInlineNewStore(kind, restorePrevious = false) {
+    const box = document.getElementById(`${kind}NewStoreBox`);
+    const inp = document.getElementById(`${kind}NewStoreInput`);
+    const sel = document.getElementById(kind === 'food' ? 'foodStore' : kind === 'hh' ? 'hhStore' : 'extraStore');
+    if (box) box.classList.add('hidden');
+    if (inp) inp.value = '';
+    if (restorePrevious && sel && prevStoreValue[kind]) {
+      sel.value = prevStoreValue[kind];
+      if (kind === 'extra' && !document.getElementById('extraId').value) {
+        renderExtraHistoryForStore(sel.value);
+      }
+    }
+    refreshAllOpenModalFabs();
+  }
+
+  function handleStoreSelectChange(kind, selectEl) {
+    if (selectEl.value === ADD_NEW_STORE_VAL) {
+      const box = document.getElementById(`${kind}NewStoreBox`);
+      const inp = document.getElementById(`${kind}NewStoreInput`);
+      if (box) box.classList.remove('hidden');
+      if (inp) {
+        inp.value = '';
+        delete cursorMap[inp.id];
+      }
+      refreshAllOpenModalFabs();
+      return;
+    }
+    prevStoreValue[kind] = selectEl.value;
+    hideInlineNewStore(kind, false);
+    if (kind === 'extra' && !document.getElementById('extraId').value) {
+      renderExtraHistoryForStore(selectEl.value);
+    }
+  }
+
+  function commitInlineNewStore(kind) {
+    const inp = document.getElementById(`${kind}NewStoreInput`);
+    const sel = document.getElementById(kind === 'food' ? 'foodStore' : kind === 'hh' ? 'hhStore' : 'extraStore');
+    const added = addCustomStoreName(inp ? inp.value : '');
+    if (!added) {
+      showToast('Enter a store name first.');
+      return;
+    }
+    const list = kind === 'food' ? getAllPantryStores() : kind === 'hh' ? getAllHouseholdStores() : getAllStoresCombined();
+    populateSelectWithValue(sel, list, added, added, true);
+    prevStoreValue[kind] = added;
+    hideInlineNewStore(kind, false);
+    populatePantryFilters();
+    populateHouseholdFilters();
+    renderSettingsCustomStores();
+    if (kind === 'extra' && !document.getElementById('extraId').value) {
+      renderExtraHistoryForStore(added);
+    }
+    showToast(`Added store "${added}".`);
+  }
+
   // ---------- Modals: Food, Household, Extra, Meal ----------
   function openFoodModal(item = null) {
+    hideInlineNewStore('food', false);
     document.getElementById('foodModalTitle').textContent = item ? 'Edit Food Item' : 'Add Food Item';
     document.getElementById('foodId').value = item ? item.id : '';
     document.getElementById('foodName').value = item ? item.name : '';
-    populateSelectWithValue(document.getElementById('foodStore'), getAllPantryStores(), item ? item.store : 'Costco', 'Costco');
+    const storeSel = document.getElementById('foodStore');
+    populateSelectWithValue(storeSel, getAllPantryStores(), item ? item.store : 'Costco', 'Costco', true);
+    prevStoreValue.food = storeSel.value;
     populateSelectWithValue(document.getElementById('foodCategory'), getAllPantryCategories(), item ? item.category : 'Pantry & Sauces', 'Pantry & Sauces');
     document.getElementById('foodPkgSize').value = item ? item.packageSize : '';
     document.getElementById('foodUnit').value = item ? item.unit || 'servings' : 'servings';
@@ -1307,8 +1752,16 @@
     document.getElementById('foodUrgent').value = item ? item.urgentThreshold : 0;
     document.getElementById('foodNotes').value = item ? item.notes : '';
     document.getElementById('btnDeleteFood').classList.toggle('hidden', !item);
+    ['foodName', 'foodPkgSize', 'foodUnit', 'foodNotes'].forEach((id) => delete cursorMap[id]);
     document.getElementById('foodModal').classList.remove('hidden');
     refreshAllOpenModalFabs();
+  }
+
+  function recalcHouseholdDueDateFromInterval() {
+    if (!document.getElementById('hhHasSchedule').checked) return;
+    if (hhDueDateManuallyEdited) return;
+    const months = Math.max(1, Math.round(toNum(document.getElementById('hhIntervalMonths').value, 3)));
+    document.getElementById('hhNextDueDate').value = addMonthsIso(todayIsoLocal(), months);
   }
 
   function syncHouseholdModalToggles() {
@@ -1317,17 +1770,20 @@
     document.getElementById('hhStockFields').classList.toggle('hidden', !trackStock);
     document.getElementById('hhScheduleFields').classList.toggle('hidden', !hasSched);
     if (hasSched && !document.getElementById('hhNextDueDate').value) {
-      const months = Math.max(1, Math.round(toNum(document.getElementById('hhIntervalMonths').value, 3)));
-      document.getElementById('hhNextDueDate').value = addMonthsIso(todayIsoLocal(), months);
+      recalcHouseholdDueDateFromInterval();
     }
     refreshAllOpenModalFabs();
   }
 
   function openHouseholdModal(item = null) {
+    hideInlineNewStore('hh', false);
+    hhDueDateManuallyEdited = false;
     document.getElementById('hhModalTitle').textContent = item ? 'Edit Household Item' : 'Add Household Item';
     document.getElementById('hhId').value = item ? item.id : '';
     document.getElementById('hhName').value = item ? item.name : '';
-    populateSelectWithValue(document.getElementById('hhStore'), getAllHouseholdStores(), item ? item.store : 'Amazon', 'Amazon');
+    const storeSel = document.getElementById('hhStore');
+    populateSelectWithValue(storeSel, getAllHouseholdStores(), item ? item.store : 'Amazon', 'Amazon', true);
+    prevStoreValue.hh = storeSel.value;
     populateSelectWithValue(document.getElementById('hhCategory'), getAllHouseholdCategories(), item ? item.category : 'Filters', 'Filters');
     document.getElementById('hhModelSize').value = item ? item.modelSize : '';
     document.getElementById('hhUnit').value = item ? item.unit || 'items' : 'items';
@@ -1345,12 +1801,14 @@
 
     document.getElementById('hhNotes').value = item ? item.notes : '';
     document.getElementById('btnDeleteHousehold').classList.toggle('hidden', !item);
+    ['hhName', 'hhModelSize', 'hhUnit', 'hhNotes'].forEach((id) => delete cursorMap[id]);
 
     document.getElementById('householdModal').classList.remove('hidden');
     syncHouseholdModalToggles();
   }
 
   function openExtraModal(ex = null) {
+    hideInlineNewStore('extra', false);
     extraHistorySel = {};
     document.getElementById('extraForm').reset();
     document.getElementById('extraModalTitle').textContent = ex ? 'Edit Extra Shopping Item' : 'Add Extra Shopping Item';
@@ -1361,12 +1819,14 @@
 
     const defaultStore = ex ? ex.store : activeShopStore !== 'All' ? activeShopStore : 'Costco';
     const storeSel = document.getElementById('extraStore');
-    populateSelectWithValue(storeSel, getAllStoresCombined(), defaultStore, 'Costco');
+    populateSelectWithValue(storeSel, getAllStoresCombined(), defaultStore, 'Costco', true);
+    prevStoreValue.extra = storeSel.value;
 
     const key = ex ? `ext:${ex.id}` : null;
     document.getElementById('extraQty').value = ex ? Math.max(1, shopPkgCounts[key] || ex.qty || 1) : 1;
     document.getElementById('extraNotes').value = ex ? ex.notes : '';
     document.getElementById('btnDeleteExtra').classList.toggle('hidden', !ex);
+    ['extraName', 'extraNotes'].forEach((id) => delete cursorMap[id]);
 
     if (ex) {
       document.getElementById('extraHistoryBox').classList.add('hidden');
@@ -1417,6 +1877,7 @@
     document.getElementById('mealCode').value = meal ? meal.code || '' : '';
     document.getElementById('mealNotes').value = meal ? meal.notes || '' : '';
     document.getElementById('btnDeleteMeal').classList.toggle('hidden', !meal);
+    ['mealName', 'mealCode', 'mealNotes'].forEach((id) => delete cursorMap[id]);
 
     const list = document.getElementById('mealIngredientsList');
     list.innerHTML = '';
@@ -1443,7 +1904,7 @@
       .join('');
   }
 
-  // ---------- Manual-Only Update Check ----------
+  // ---------- Manual-Only Update Check (Minimal Banner) ----------
   async function manualCheckForUpdates() {
     const statusEl = document.getElementById('updateCheckStatus');
     statusEl.textContent = 'Checking...';
@@ -1457,7 +1918,7 @@
         statusEl.textContent = `Update found: ${remoteVer}`;
         document.getElementById('settingsModal').classList.add('hidden');
         const banner = document.getElementById('updateBanner');
-        document.getElementById('updateBannerText').textContent = `New version available: ${remoteVer}${remote.notes ? ' — ' + remote.notes : ''}`;
+        document.getElementById('updateBannerText').textContent = `New version available: ${remoteVer}`;
         banner.classList.remove('hidden');
         if (swRegistration) swRegistration.update().catch(() => {});
       } else {
@@ -1485,7 +1946,7 @@
     window.location.reload();
   }
 
-  // ---------- Excel (.xlsx) Import & Export (3-tab compatible + optional 4th Household tab) ----------
+  // ---------- Excel (.xlsx) Import & Export ----------
   function parseExcelDate(val) {
     if (!val) return '';
     if (typeof val === 'number') {
@@ -1761,9 +2222,15 @@
     reader.onload = (e) => {
       try {
         const parsed = JSON.parse(e.target.result);
+        const validThemeIds = new Set(BG_THEMES.map((t) => t.id));
         state = {
           ...defaultState(),
           ...parsed,
+          bgTheme: validThemeIds.has(parsed.bgTheme) ? parsed.bgTheme : 'default',
+          bgAnimate: parsed.bgAnimate !== undefined ? Boolean(parsed.bgAnimate) : true,
+          customStores: Array.isArray(parsed.customStores)
+            ? Array.from(new Set(parsed.customStores.map((s) => String(s || '').trim()).filter(Boolean)))
+            : [],
           inventory: Array.isArray(parsed.inventory) ? parsed.inventory.map(normalizeInvItem) : [],
           household: Array.isArray(parsed.household) ? parsed.household.map(normalizeHouseholdItem) : [],
           meals: Array.isArray(parsed.meals) ? parsed.meals.map(normalizeMeal) : [],
@@ -1772,7 +2239,7 @@
           extraHistory: Array.isArray(parsed.extraHistory) ? parsed.extraHistory.map(normalizeExtraHistory) : []
         };
         saveState();
-        applyTheme(state.theme);
+        applyThemeAndBg();
         renderAll();
         document.getElementById('settingsModal').classList.add('hidden');
         showToast('Backup restored.');
@@ -1793,24 +2260,124 @@
     renderMeals();
     renderMealCalendar();
     renderLegend();
+    renderSettingsCustomStores();
   }
 
   // ---------- Event Wiring ----------
   function wireEvents() {
-    document.getElementById('btnThemeToggle').addEventListener('click', () => {
-      applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+    // Track cursor position across all text inputs & textareas
+    ['focusin', 'click', 'keyup', 'mouseup', 'touchend', 'select', 'input'].forEach((evt) => {
+      document.addEventListener(evt, (e) => {
+        const el = e.target;
+        if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && (el.type === 'text' || el.type === 'search')))) {
+          saveCursorForInput(el);
+        }
+      });
     });
+
+    // Capture cursor right before mic tap blurs the active input
+    ['pointerdown', 'mousedown', 'touchstart'].forEach((evt) => {
+      document.addEventListener(evt, (e) => {
+        const mic = e.target.closest('.mic-btn');
+        if (!mic) return;
+        const target = document.getElementById(mic.dataset.voiceTarget);
+        if (target && document.activeElement === target) {
+          saveCursorForInput(target);
+        }
+      }, { passive: true });
+    });
+
+    // Dark/Light Mode Toggle
+    document.getElementById('btnThemeToggle').addEventListener('click', () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      saveState();
+      applyThemeAndBg();
+    });
+
+    // Settings Modal
     document.getElementById('btnOpenSettings').addEventListener('click', () => {
       document.getElementById('updateCheckStatus').textContent = '';
       renderLegend();
+      renderBgThemeGrid();
+      renderSettingsCustomStores();
       document.getElementById('settingsModal').classList.remove('hidden');
       refreshAllOpenModalFabs();
     });
 
+    // Refresh modal scroll arrows when collapsible Settings sections open/close
+    document.querySelectorAll('#settingsModal details').forEach((det) => {
+      det.addEventListener('toggle', refreshAllOpenModalFabs);
+    });
+
+    // Background & Theme Selection
+    document.getElementById('bgThemeGrid').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-select-bg]');
+      if (!card) return;
+      state.bgTheme = card.dataset.selectBg;
+      saveState();
+      applyThemeAndBg();
+    });
+
+    document.getElementById('chkBgAnimate').addEventListener('change', (e) => {
+      state.bgAnimate = e.target.checked;
+      saveState();
+      refreshBgAnimation();
+    });
+
+    // Settings Custom Stores Add & Delete
+    document.getElementById('btnSettingsAddStore').addEventListener('click', () => {
+      const inp = document.getElementById('settingsNewStoreInput');
+      const added = addCustomStoreName(inp.value);
+      if (!added) {
+        showToast('Enter a store name first.');
+        return;
+      }
+      inp.value = '';
+      delete cursorMap[inp.id];
+      renderSettingsCustomStores();
+      populatePantryFilters();
+      populateHouseholdFilters();
+      refreshAllOpenModalFabs();
+      showToast(`Added store "${added}".`);
+    });
+
+    document.getElementById('settingsCustomStoresList').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-del-custom-store]');
+      if (!btn) return;
+      const storeName = btn.dataset.delCustomStore;
+      if (!window.confirm(`Remove "${storeName}" from your Custom Stores list?`)) return;
+      state.customStores = state.customStores.filter((s) => s !== storeName);
+      saveState();
+      renderSettingsCustomStores();
+      populatePantryFilters();
+      populateHouseholdFilters();
+      refreshAllOpenModalFabs();
+      showToast(`Removed "${storeName}".`);
+    });
+
+    // Inline "+ Add New Store..." handlers across all 3 store selects
+    ['food', 'hh', 'extra'].forEach((kind) => {
+      const selId = kind === 'food' ? 'foodStore' : kind === 'hh' ? 'hhStore' : 'extraStore';
+      document.getElementById(selId).addEventListener('change', (e) => handleStoreSelectChange(kind, e.target));
+    });
+
+    document.addEventListener('click', (e) => {
+      const saveBtn = e.target.closest('[data-save-new-store]');
+      if (saveBtn) {
+        commitInlineNewStore(saveBtn.dataset.saveNewStore);
+        return;
+      }
+      const cancelBtn = e.target.closest('[data-cancel-new-store]');
+      if (cancelBtn) {
+        hideInlineNewStore(cancelBtn.dataset.cancelNewStore, true);
+      }
+    });
+
+    // Startup Reminder Banner
     document.getElementById('btnViewReminders').addEventListener('click', () => {
       switchTab('household');
       switchHouseholdView('items');
-      document.getElementById('hhStatusFilter').value = 'attention';
+      document.getElementById('hhStatusFilter').value = 'scheduled';
       renderHouseholdItems();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -1819,12 +2386,14 @@
       document.getElementById('reminderBanner').classList.add('hidden');
     });
 
+    // Manual Update Banner & Check Button
     document.getElementById('btnCheckUpdates').addEventListener('click', manualCheckForUpdates);
     document.getElementById('btnApplyUpdate').addEventListener('click', applyManualUpdate);
     document.getElementById('btnDismissUpdate').addEventListener('click', () => {
       document.getElementById('updateBanner').classList.add('hidden');
     });
 
+    // Primary Tabs & Embedded Sub-Tabs
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
@@ -1835,6 +2404,7 @@
       btn.addEventListener('click', () => switchMealsView(btn.dataset.mealsView));
     });
 
+    // Close modals
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => {
         stopVoice();
@@ -1842,6 +2412,7 @@
       });
     });
 
+    // Delegated Voice Mic Buttons
     document.addEventListener('click', (e) => {
       const mic = e.target.closest('.mic-btn');
       if (mic) {
@@ -1850,6 +2421,7 @@
       }
     });
 
+    // Shopping List
     document.getElementById('btnAddExtra').addEventListener('click', () => openExtraModal(null));
     document.getElementById('btnRestockChecked').addEventListener('click', restockCheckedItems);
 
@@ -1905,12 +2477,7 @@
       renderShoppingList();
     });
 
-    document.getElementById('extraStore').addEventListener('change', (e) => {
-      if (!document.getElementById('extraId').value) {
-        renderExtraHistoryForStore(e.target.value);
-      }
-    });
-
+    // Extra Item History Multi-Select
     document.getElementById('extraHistoryList').addEventListener('change', (e) => {
       const cb = e.target.closest('[data-hist-check]');
       if (!cb) return;
@@ -1954,6 +2521,10 @@
       e.preventDefault();
       const id = document.getElementById('extraId').value;
       const store = document.getElementById('extraStore').value;
+      if (store === ADD_NEW_STORE_VAL) {
+        showToast('Tap "Add Store" or "Cancel" for the new store first.');
+        return;
+      }
       const typedName = document.getElementById('extraName').value.trim();
       const typedQty = Math.max(1, Math.round(toNum(document.getElementById('extraQty').value, 1)));
       const typedNotes = document.getElementById('extraNotes').value.trim();
@@ -2036,6 +2607,7 @@
       showToast('Extra item removed.');
     });
 
+    // Pantry
     ['invSearch', 'invStoreFilter', 'invCategoryFilter', 'invStatusFilter'].forEach((id) => {
       document.getElementById(id).addEventListener('input', renderInventory);
       document.getElementById(id).addEventListener('change', renderInventory);
@@ -2072,11 +2644,16 @@
 
     document.getElementById('foodForm').addEventListener('submit', (e) => {
       e.preventDefault();
+      const storeVal = document.getElementById('foodStore').value;
+      if (storeVal === ADD_NEW_STORE_VAL) {
+        showToast('Tap "Add Store" or "Cancel" for the new store first.');
+        return;
+      }
       const id = document.getElementById('foodId').value;
       const data = normalizeInvItem({
         id: id || uid('inv'),
         name: document.getElementById('foodName').value.trim(),
-        store: document.getElementById('foodStore').value,
+        store: storeVal,
         category: document.getElementById('foodCategory').value,
         packageSize: document.getElementById('foodPkgSize').value.trim(),
         unit: document.getElementById('foodUnit').value.trim() || 'servings',
@@ -2123,6 +2700,7 @@
       showToast('Food item deleted.');
     });
 
+    // Household
     ['hhSearch', 'hhStoreFilter', 'hhCategoryFilter', 'hhStatusFilter'].forEach((id) => {
       document.getElementById(id).addEventListener('input', renderHouseholdItems);
       document.getElementById(id).addEventListener('change', renderHouseholdItems);
@@ -2130,6 +2708,14 @@
     document.getElementById('btnAddHousehold').addEventListener('click', () => openHouseholdModal(null));
     document.getElementById('hhTrackStock').addEventListener('change', syncHouseholdModalToggles);
     document.getElementById('hhHasSchedule').addEventListener('change', syncHouseholdModalToggles);
+
+    // Live Next Due Date recalculation when Replace Every (Months) changes
+    ['input', 'change'].forEach((evt) => {
+      document.getElementById('hhIntervalMonths').addEventListener(evt, recalcHouseholdDueDateFromInterval);
+    });
+    document.getElementById('hhNextDueDate').addEventListener('change', () => {
+      hhDueDateManuallyEdited = true;
+    });
 
     document.getElementById('householdContainer').addEventListener('click', (e) => {
       const inc = e.target.closest('[data-hh-inc]');
@@ -2179,6 +2765,11 @@
 
     document.getElementById('householdForm').addEventListener('submit', (e) => {
       e.preventDefault();
+      const storeVal = document.getElementById('hhStore').value;
+      if (storeVal === ADD_NEW_STORE_VAL) {
+        showToast('Tap "Add Store" or "Cancel" for the new store first.');
+        return;
+      }
       const id = document.getElementById('hhId').value;
       const name = document.getElementById('hhName').value.trim();
       if (!name) return;
@@ -2192,7 +2783,7 @@
       const data = normalizeHouseholdItem({
         id: id || uid('hh'),
         name,
-        store: document.getElementById('hhStore').value,
+        store: storeVal,
         category: document.getElementById('hhCategory').value,
         modelSize: document.getElementById('hhModelSize').value.trim(),
         unit: document.getElementById('hhUnit').value.trim() || 'items',
@@ -2263,6 +2854,7 @@
       }
     });
 
+    // Meals
     document.getElementById('mealSearch').addEventListener('input', renderMeals);
     document.getElementById('btnCreateMeal').addEventListener('click', () => openMealModal(null));
     document.getElementById('btnAddMealIngRow').addEventListener('click', () => addMealIngredientRow('', 1));
@@ -2388,6 +2980,7 @@
       }
     });
 
+    // Excel & JSON
     document.getElementById('btnImportExcelMerge').addEventListener('click', () => {
       excelImportMode = 'merge';
       document.getElementById('excelFileInput').value = '';
@@ -2412,6 +3005,7 @@
       if (e.target.files?.[0]) importJsonBackup(e.target.files[0]);
     });
 
+    // Main-page floating scroll buttons
     document.getElementById('btnScrollTop').addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -2419,6 +3013,7 @@
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
     });
 
+    // Modal floating scroll buttons
     document.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-modal-scroll]');
       if (!btn) return;
@@ -2430,7 +3025,25 @@
       body.scrollBy({ top: delta, behavior: 'smooth' });
     });
 
-    window.addEventListener('resize', refreshAllOpenModalFabs);
+    window.addEventListener('resize', () => {
+      refreshAllOpenModalFabs();
+      resizeBgCanvas();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        if (bgRafId) {
+          cancelAnimationFrame(bgRafId);
+          bgRafId = null;
+        }
+      } else {
+        const meta = BG_THEMES.find((t) => t.id === state.bgTheme);
+        if (meta && meta.animated && state.bgAnimate && !bgRafId && bgSprites.length) {
+          bgLastTime = 0;
+          bgRafId = requestAnimationFrame(bgLoop);
+        }
+      }
+    });
   }
 
   // ---------- Service Worker Registration (NO automatic update checks) ----------
@@ -2448,7 +3061,7 @@
   // ---------- Init ----------
   document.getElementById('headerVersion').textContent = APP_VERSION;
   document.getElementById('settingsVersionText').textContent = APP_VERSION;
-  applyTheme(state.theme);
+  applyThemeAndBg();
   wireEvents();
   renderAll();
   registerSW();
