@@ -1,5 +1,5 @@
 {
-  "version": "v8",
+  "version": "v9",
   "updated": "2026-12-27",
-  "notes": "Shopping List package counter with live restock preview, voice dictation on all text inputs, manual-only updates with top Update/Dismiss banner, cleaner header, and optional Unit column Excel import."
+  "notes": "Fixed modal scrolling with non-overlapping floating up/down arrows, cascading renames for items and meals, preserved custom stores/categories on edit, edit/delete for extra shopping items, and delete confirmations."
 }

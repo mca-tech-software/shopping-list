@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#166534" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Shopping List v8</title>
+  <title>Shopping List v9</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -26,7 +26,7 @@
   <header class="app-header">
     <div class="brand">
       <h1>Shopping List</h1>
-      <span class="version-pill" id="headerVersion">v8</span>
+      <span class="version-pill" id="headerVersion">v9</span>
     </div>
     <div class="header-actions">
       <button type="button" id="btnThemeToggle" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">🌙</button>
@@ -210,6 +210,10 @@
           </div>
         </div>
       </form>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
     </div>
   </div>
 
@@ -269,6 +273,10 @@
           </div>
         </div>
       </form>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
     </div>
   </div>
 
@@ -281,6 +289,7 @@
       </div>
       <form id="extraForm">
         <div class="modal-body">
+          <input type="hidden" id="extraId" />
           <div class="form-group">
             <label for="extraName">Item Name *</label>
             <div class="voice-input-wrap">
@@ -313,12 +322,17 @@
           </div>
         </div>
         <div class="modal-footer">
+          <button type="button" id="btnDeleteExtra" class="btn btn-danger hidden">Delete</button>
           <div style="display:flex;gap:8px;margin-left:auto;">
             <button type="button" class="btn btn-secondary" data-close-modal="extraModal">Cancel</button>
-            <button type="submit" class="btn">Add to List</button>
+            <button type="submit" id="btnSaveExtra" class="btn">Add to List</button>
           </div>
         </div>
       </form>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
     </div>
   </div>
 
@@ -341,6 +355,10 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-close-modal="dayModal" style="margin-left:auto;">Done</button>
       </div>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
     </div>
   </div>
 
@@ -354,7 +372,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h3>App Updates (Manual Only)</h3>
-          <p class="settings-note">Current version: <strong id="settingsVersionText">v8</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
+          <p class="settings-note">Current version: <strong id="settingsVersionText">v9</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="btnCheckUpdates" class="btn">Check for Updates</button>
             <span id="updateCheckStatus" class="settings-note"></span>
@@ -389,6 +407,10 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-close-modal="settingsModal" style="margin-left:auto;">Close</button>
+      </div>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
       </div>
     </div>
   </div>

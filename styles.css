@@ -568,6 +568,7 @@ input:focus, select:focus, textarea:focus {
   padding: 14px;
 }
 .modal {
+  position: relative;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -576,9 +577,18 @@ input:focus, select:focus, textarea:focus {
   max-height: 88vh;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
+.modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
 .modal-header {
+  flex: 0 0 auto;
   padding: 14px 16px;
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -587,14 +597,54 @@ input:focus, select:focus, textarea:focus {
 }
 .modal-header h2 { margin: 0; font-size: 1.1rem; }
 .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 16px;
+  padding-bottom: 28px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
+.modal-body.has-scroll-fabs {
+  padding-right: 62px;
+}
+.modal-scroll-fabs {
+  position: absolute;
+  right: 10px;
+  bottom: 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 25;
+}
+.modal-scroll-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.94;
+}
+.modal-scroll-btn:hover {
+  background: var(--accent);
+  color: #ffffff;
+}
+[data-theme="dark"] .modal-scroll-btn:hover {
+  color: #052e16;
+}
 .modal-footer {
+  flex: 0 0 auto;
   padding: 12px 16px;
   border-top: 1px solid var(--border);
   display: flex;

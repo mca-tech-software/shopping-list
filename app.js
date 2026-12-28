@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v8';
+  const APP_VERSION = 'v9';
   const STORAGE_KEY = 'shopping_list_pwa_v1';
   const DEFAULT_STORES = ['Costco', "Trader Joe's", 'Fred Meyer', 'Walmart', 'Other'];
   const DEFAULT_CATEGORIES = [
@@ -165,6 +165,24 @@
     const set = new Set(DEFAULT_CATEGORIES);
     state.inventory.forEach((i) => i.category && set.add(i.category));
     return Array.from(set);
+  }
+
+
+  // ---------- Modal Floating Scroll Arrows ----------
+  function refreshModalScrollFabs(modalBackdrop) {
+    if (!modalBackdrop || modalBackdrop.classList.contains('hidden')) return;
+    const body = modalBackdrop.querySelector('.modal-body');
+    const fabs = modalBackdrop.querySelector('.modal-scroll-fabs');
+    if (!body || !fabs) return;
+    requestAnimationFrame(() => {
+      const canScroll = body.scrollHeight > body.clientHeight + 6;
+      fabs.classList.toggle('hidden', !canScroll);
+      body.classList.toggle('has-scroll-fabs', canScroll);
+    });
+  }
+
+  function refreshAllOpenModalFabs() {
+    document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(refreshModalScrollFabs);
   }
 
   // ---------- Theme ----------
@@ -399,7 +417,7 @@
             const previewHtml =
               e.type === 'inventory'
                 ? `<span class="restock-preview" title="Restock amount">${pkgCount} × ${fmtNum(e.servingsPerPackage)} = +${fmtNum(totalAdd)} ${escHtml(e.unit)}</span>`
-                : `<span class="restock-preview">Qty: ${pkgCount}</span>`;
+                : `<span class="restock-preview">Qty: ${pkgCount}</span><button type="button" class="btn btn-secondary btn-sm" data-extra-edit="${escHtml(e.id)}">Edit</button>`;
 
             return `
               <div class="shop-row ${isChecked ? 'checked' : ''}">
@@ -698,15 +716,39 @@
     }
 
     document.getElementById('dayModal').classList.remove('hidden');
+    refreshAllOpenModalFabs();
   }
 
-  // ---------- Modals: Food Item ----------
+  // ---------- Modals: Food Item & Extra Item ----------
+  function populateSelectWithValue(selectEl, optionsList, selectedVal, fallbackVal) {
+    const list = Array.from(new Set(optionsList.filter(Boolean)));
+    const target = selectedVal || fallbackVal;
+    if (target && !list.includes(target)) list.push(target);
+    selectEl.innerHTML = list.map((opt) => `<option value="${escHtml(opt)}">${escHtml(opt)}</option>`).join('');
+    selectEl.value = target || list[0] || '';
+  }
+
+  function openExtraModal(ex = null) {
+    document.getElementById('extraForm').reset();
+    document.getElementById('extraModalTitle').textContent = ex ? 'Edit Extra Shopping Item' : 'Add Extra Shopping Item';
+    document.getElementById('btnSaveExtra').textContent = ex ? 'Save Changes' : 'Add to List';
+    document.getElementById('extraId').value = ex ? ex.id : '';
+    document.getElementById('extraName').value = ex ? ex.name : '';
+    populateSelectWithValue(document.getElementById('extraStore'), getAllStores(), ex ? ex.store : 'Costco', 'Costco');
+    const key = ex ? `ext:${ex.id}` : null;
+    document.getElementById('extraQty').value = ex ? Math.max(1, shopPkgCounts[key] || ex.qty || 1) : 1;
+    document.getElementById('extraNotes').value = ex ? ex.notes : '';
+    document.getElementById('btnDeleteExtra').classList.toggle('hidden', !ex);
+    document.getElementById('extraModal').classList.remove('hidden');
+    refreshAllOpenModalFabs();
+  }
+
   function openFoodModal(item = null) {
     document.getElementById('foodModalTitle').textContent = item ? 'Edit Food Item' : 'Add Food Item';
     document.getElementById('foodId').value = item ? item.id : '';
     document.getElementById('foodName').value = item ? item.name : '';
-    document.getElementById('foodStore').value = item && DEFAULT_STORES.includes(item.store) ? item.store : 'Costco';
-    document.getElementById('foodCategory').value = item && DEFAULT_CATEGORIES.includes(item.category) ? item.category : 'Pantry & Sauces';
+    populateSelectWithValue(document.getElementById('foodStore'), getAllStores(), item ? item.store : 'Costco', 'Costco');
+    populateSelectWithValue(document.getElementById('foodCategory'), getAllCategories(), item ? item.category : 'Pantry & Sauces', 'Pantry & Sauces');
     document.getElementById('foodPkgSize').value = item ? item.packageSize : '';
     document.getElementById('foodUnit').value = item ? item.unit || 'servings' : 'servings';
     document.getElementById('foodServingsPerPkg').value = item ? item.servingsPerPackage : 1;
@@ -716,6 +758,7 @@
     document.getElementById('foodNotes').value = item ? item.notes : '';
     document.getElementById('btnDeleteFood').classList.toggle('hidden', !item);
     document.getElementById('foodModal').classList.remove('hidden');
+    refreshAllOpenModalFabs();
   }
 
   // ---------- Modals: Meal ----------
@@ -742,8 +785,12 @@
       <input type="number" class="ing-qty" step="0.25" min="0.25" value="${fmtNum(servingsUsed)}" />
       <button type="button" class="btn btn-danger btn-sm ing-remove" aria-label="Remove ingredient">✕</button>
     `;
-    row.querySelector('.ing-remove').addEventListener('click', () => row.remove());
+    row.querySelector('.ing-remove').addEventListener('click', () => {
+      row.remove();
+      refreshAllOpenModalFabs();
+    });
     list.appendChild(row);
+    refreshAllOpenModalFabs();
   }
 
   function openMealModal(meal = null) {
@@ -763,6 +810,7 @@
       addMealIngredientRow('', 1);
     }
     document.getElementById('mealModal').classList.remove('hidden');
+    refreshAllOpenModalFabs();
   }
 
   // ---------- Modals: Settings & Legend ----------
@@ -1095,6 +1143,7 @@
       document.getElementById('updateCheckStatus').textContent = '';
       renderLegend();
       document.getElementById('settingsModal').classList.remove('hidden');
+    refreshAllOpenModalFabs();
     });
 
     // Manual Update Banner & Check Button
@@ -1127,11 +1176,7 @@
     });
 
     // Shopping List actions
-    document.getElementById('btnAddExtra').addEventListener('click', () => {
-      document.getElementById('extraForm').reset();
-      document.getElementById('extraQty').value = 1;
-      document.getElementById('extraModal').classList.remove('hidden');
-    });
+    document.getElementById('btnAddExtra').addEventListener('click', () => openExtraModal(null));
     document.getElementById('btnRestockChecked').addEventListener('click', restockCheckedItems);
 
     document.getElementById('storeFilterPills').addEventListener('click', (e) => {
@@ -1149,10 +1194,20 @@
         renderShoppingList();
         return;
       }
+      const extraEdit = e.target.closest('[data-extra-edit]');
+      if (extraEdit) {
+        const ex = state.extraItems.find((x) => x.id === extraEdit.dataset.extraEdit);
+        if (ex) openExtraModal(ex);
+        return;
+      }
       const inc = e.target.closest('[data-pkg-inc]');
       if (inc) {
         const key = inc.dataset.pkgInc;
         shopPkgCounts[key] = (shopPkgCounts[key] || 1) + 1;
+        if (key.startsWith('ext:')) {
+          const ex = state.extraItems.find((x) => x.id === key.slice(4));
+          if (ex) { ex.qty = shopPkgCounts[key]; saveState(); }
+        }
         renderShoppingList();
         return;
       }
@@ -1160,6 +1215,10 @@
       if (dec) {
         const key = dec.dataset.pkgDec;
         shopPkgCounts[key] = Math.max(1, (shopPkgCounts[key] || 1) - 1);
+        if (key.startsWith('ext:')) {
+          const ex = state.extraItems.find((x) => x.id === key.slice(4));
+          if (ex) { ex.qty = shopPkgCounts[key]; saveState(); }
+        }
         renderShoppingList();
         return;
       }
@@ -1172,24 +1231,45 @@
       renderShoppingList();
     });
 
-    // Extra Item Form
+    // Extra Item Form (Add & Edit)
     document.getElementById('extraForm').addEventListener('submit', (e) => {
       e.preventDefault();
+      const id = document.getElementById('extraId').value;
       const name = document.getElementById('extraName').value.trim();
       if (!name) return;
       const qty = Math.max(1, Math.round(toNum(document.getElementById('extraQty').value, 1)));
       const ex = normalizeExtra({
+        id: id || uid('ext'),
         name,
         store: document.getElementById('extraStore').value,
         qty,
         notes: document.getElementById('extraNotes').value.trim()
       });
-      state.extraItems.push(ex);
+      if (id) {
+        const idx = state.extraItems.findIndex((x) => x.id === id);
+        if (idx >= 0) state.extraItems[idx] = ex;
+      } else {
+        state.extraItems.push(ex);
+      }
       shopPkgCounts[`ext:${ex.id}`] = qty;
       saveState();
       document.getElementById('extraModal').classList.add('hidden');
       renderShoppingList();
-      showToast(`Added "${ex.name}" to ${ex.store}.`);
+      showToast(id ? `Updated "${ex.name}".` : `Added "${ex.name}" to ${ex.store}.`);
+    });
+
+    document.getElementById('btnDeleteExtra').addEventListener('click', () => {
+      const id = document.getElementById('extraId').value;
+      if (!id) return;
+      const ex = state.extraItems.find((x) => x.id === id);
+      if (!window.confirm(`Delete "${ex ? ex.name : 'this extra item'}" from your shopping list?`)) return;
+      state.extraItems = state.extraItems.filter((x) => x.id !== id);
+      delete shopChecked[`ext:${id}`];
+      delete shopPkgCounts[`ext:${id}`];
+      saveState();
+      document.getElementById('extraModal').classList.add('hidden');
+      renderShoppingList();
+      showToast('Extra item removed.');
     });
 
     // Inventory filters & actions
@@ -1246,7 +1326,19 @@
       if (!data.name) return;
       if (id) {
         const idx = state.inventory.findIndex((i) => i.id === id);
-        if (idx >= 0) state.inventory[idx] = data;
+        if (idx >= 0) {
+          const oldName = state.inventory[idx].name;
+          state.inventory[idx] = data;
+          if (oldName && oldName.toLowerCase() !== data.name.toLowerCase()) {
+            state.meals.forEach((m) => {
+              m.ingredients.forEach((ing) => {
+                if (ing.ingredientName.toLowerCase() === oldName.toLowerCase()) {
+                  ing.ingredientName = data.name;
+                }
+              });
+            });
+          }
+        }
       } else {
         state.inventory.push(data);
       }
@@ -1259,7 +1351,11 @@
     document.getElementById('btnDeleteFood').addEventListener('click', () => {
       const id = document.getElementById('foodId').value;
       if (!id) return;
+      const item = state.inventory.find((i) => i.id === id);
+      if (!window.confirm(`Delete "${item ? item.name : 'this food item'}" from Inventory?`)) return;
       state.inventory = state.inventory.filter((i) => i.id !== id);
+      delete shopChecked[`inv:${id}`];
+      delete shopPkgCounts[`inv:${id}`];
       saveState();
       document.getElementById('foodModal').classList.add('hidden');
       renderAll();
@@ -1307,7 +1403,17 @@
 
       if (id) {
         const idx = state.meals.findIndex((m) => m.id === id);
-        if (idx >= 0) state.meals[idx] = meal;
+        if (idx >= 0) {
+          const oldMealName = state.meals[idx].name;
+          state.meals[idx] = meal;
+          state.schedule.forEach((s) => {
+            if (s.mealId === id || (oldMealName && (s.mealName || '').toLowerCase() === oldMealName.toLowerCase())) {
+              s.mealId = meal.id;
+              s.mealName = meal.name;
+              s.code = meal.code;
+            }
+          });
+        }
       } else {
         state.meals.push(meal);
       }
@@ -1320,6 +1426,8 @@
     document.getElementById('btnDeleteMeal').addEventListener('click', () => {
       const id = document.getElementById('mealId').value;
       if (!id) return;
+      const meal = state.meals.find((m) => m.id === id);
+      if (!window.confirm(`Delete meal "${meal ? meal.name : 'this meal'}"?`)) return;
       state.meals = state.meals.filter((m) => m.id !== id);
       saveState();
       document.getElementById('mealModal').classList.add('hidden');
@@ -1406,13 +1514,27 @@
       if (e.target.files?.[0]) importJsonBackup(e.target.files[0]);
     });
 
-    // Floating scroll buttons
+    // Floating scroll buttons (main page)
     document.getElementById('btnScrollTop').addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
     document.getElementById('btnScrollBottom').addEventListener('click', () => {
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
     });
+
+    // Floating scroll buttons inside modals (Edit Meal, Add Food, Settings, etc.)
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-modal-scroll]');
+      if (!btn) return;
+      const modal = btn.closest('.modal');
+      const body = modal ? modal.querySelector('.modal-body') : null;
+      if (!body) return;
+      const step = Math.max(180, Math.round(body.clientHeight * 0.7));
+      const delta = btn.dataset.modalScroll === 'up' ? -step : step;
+      body.scrollBy({ top: delta, behavior: 'smooth' });
+    });
+
+    window.addEventListener('resize', refreshAllOpenModalFabs);
   }
 
   // ---------- Service Worker Registration (NO automatic update checks) ----------
