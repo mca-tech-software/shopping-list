@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v13';
+  const APP_VERSION = 'v14';
   const STORAGE_KEY = 'shopping_list_pwa_v1';
   const ADD_NEW_STORE_VAL = '__ADD_NEW_STORE__';
 
@@ -60,6 +60,7 @@
   let activeDayIso = null;
   let activeHhDayIso = null;
   let activeIngRowBtn = null;
+  let activeCompRowBtn = null;
   let ingPickerCat = 'All';
   let mealPickerType = 'All';
   const MEAL_TYPE_ORDER = { Breakfast: 0, Lunch: 1, Dinner: 2, Snack: 3 };
@@ -84,6 +85,7 @@
       inventory: [],
       household: [],
       meals: [],
+      components: [],
       schedule: [],
       extraItems: [],
       extraHistory: [],
@@ -118,6 +120,7 @@
         inventory: Array.isArray(parsed.inventory) ? parsed.inventory.map(normalizeInvItem) : [],
         household: Array.isArray(parsed.household) ? parsed.household.map(normalizeHouseholdItem) : [],
         meals: Array.isArray(parsed.meals) ? parsed.meals.map(normalizeMeal) : [],
+        components: Array.isArray(parsed.components) ? parsed.components.map(normalizeComponent) : [],
         schedule: Array.isArray(parsed.schedule) ? parsed.schedule : [],
         extraItems,
         extraHistory,
@@ -168,6 +171,22 @@
     };
   }
 
+  function normalizeComponent(c) {
+    return {
+      id: c.id || uid('comp'),
+      name: String(c.name || '').trim(),
+      notes: String(c.notes || '').trim(),
+      ingredients: Array.isArray(c.ingredients)
+        ? c.ingredients
+            .map((ing) => ({
+              ingredientName: String(ing.ingredientName || ing.name || '').trim(),
+              servingsUsed: Math.max(0.25, toNum(ing.servingsUsed, 1))
+            }))
+            .filter((ing) => ing.ingredientName)
+        : []
+    };
+  }
+
   function normalizeMeal(m) {
     return {
       id: m.id || uid('meal'),
@@ -175,6 +194,15 @@
       mealType: String(m.mealType || 'Dinner').trim() || 'Dinner',
       code: String(m.code || autoCode(m.name || '')).trim().toUpperCase(),
       notes: String(m.notes || '').trim(),
+      components: Array.isArray(m.components)
+        ? m.components
+            .map((comp) => ({
+              componentId: String(comp.componentId || '').trim(),
+              componentName: String(comp.componentName || comp.name || '').trim(),
+              servingsUsed: Math.max(0.25, toNum(comp.servingsUsed, 1))
+            }))
+            .filter((comp) => comp.componentId || comp.componentName)
+        : [],
       ingredients: Array.isArray(m.ingredients)
         ? m.ingredients
             .map((ing) => ({
@@ -744,13 +772,15 @@
   }
 
   function switchMealsView(view) {
-    activeMealsView = view === 'calendar' ? 'calendar' : 'list';
+    activeMealsView = view === 'calendar' ? 'calendar' : view === 'components' ? 'components' : 'list';
     document.querySelectorAll('[data-meals-view]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.mealsView === activeMealsView);
     });
     document.getElementById('mealsView-list').classList.toggle('hidden', activeMealsView !== 'list');
+    document.getElementById('mealsView-components').classList.toggle('hidden', activeMealsView !== 'components');
     document.getElementById('mealsView-calendar').classList.toggle('hidden', activeMealsView !== 'calendar');
     if (activeMealsView === 'calendar') renderMealCalendar();
+    else if (activeMealsView === 'components') renderComponents();
     else renderMeals();
   }
 
@@ -1561,37 +1591,90 @@
     refreshAllOpenModalFabs();
   }
 
-  // ---------- Render: Meals & Embedded Meal Calendar ----------
-  function renderUndoLastCookButton() {
-    const btn = document.getElementById('btnUndoLastCook');
-    if (!btn) return;
-    const hist = state.cookHistory || [];
-    if (!hist.length) {
-      btn.classList.add('hidden');
-      return;
+  // ---------- Render: Meals, Components & Embedded Meal Calendar ----------
+  function resolveComponentRef(ref) {
+    if (!ref) return null;
+    if (ref.componentId) {
+      const byId = state.components.find((c) => c.id === ref.componentId);
+      if (byId) return byId;
     }
-    const last = hist[hist.length - 1];
-    btn.classList.remove('hidden');
-    btn.title = `Undo cooking "${last.mealName}" and return ingredients to Pantry`;
+    if (ref.componentName) {
+      const lower = ref.componentName.toLowerCase();
+      return state.components.find((c) => c.name.toLowerCase() === lower) || null;
+    }
+    return null;
   }
 
-  function renderMeals() {
+  function getEffectiveIngredientsForMeal(meal) {
+    const totals = new Map(); // lowerName -> { ingredientName, servingsUsed }
+    const addIng = (name, qty) => {
+      const clean = String(name || '').trim();
+      const amount = Math.max(0, toNum(qty, 0));
+      if (!clean || amount <= 0) return;
+      const key = clean.toLowerCase();
+      if (totals.has(key)) {
+        const cur = totals.get(key);
+        cur.servingsUsed = Math.round((cur.servingsUsed + amount) * 100) / 100;
+      } else {
+        totals.set(key, { ingredientName: clean, servingsUsed: Math.round(amount * 100) / 100 });
+      }
+    };
+
+    if (Array.isArray(meal.components)) {
+      meal.components.forEach((ref) => {
+        const comp = resolveComponentRef(ref);
+        const mult = Math.max(0.25, toNum(ref.servingsUsed, 1));
+        if (comp && Array.isArray(comp.ingredients)) {
+          comp.ingredients.forEach((ing) => addIng(ing.ingredientName, ing.servingsUsed * mult));
+        }
+      });
+    }
+    if (Array.isArray(meal.ingredients)) {
+      meal.ingredients.forEach((ing) => addIng(ing.ingredientName, ing.servingsUsed));
+    }
+    return Array.from(totals.values());
+  }
+
+  function countMealsUsingComponent(comp) {
+    return state.meals.filter((m) =>
+      Array.isArray(m.components) &&
+      m.components.some((ref) => ref.componentId === comp.id || (ref.componentName && ref.componentName.toLowerCase() === comp.name.toLowerCase()))
+    ).length;
+  }
+
+  function renderUndoLastCookButton() {
+    const hist = state.cookHistory || [];
+    const last = hist.length ? hist[hist.length - 1] : null;
+    ['btnUndoLastCook', 'btnUndoLastCookComp'].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      if (!last) {
+        btn.classList.add('hidden');
+      } else {
+        btn.classList.remove('hidden');
+        btn.title = `Undo cooking "${last.mealName}" and return ingredients to Pantry`;
+      }
+    });
+  }
+
+  function renderComponents() {
     renderUndoLastCookButton();
-    const q = document.getElementById('mealSearch').value.trim().toLowerCase();
-    const list = state.meals
-      .filter((m) => !q || `${m.name} ${m.code} ${m.mealType} ${m.notes}`.toLowerCase().includes(q))
+    const q = document.getElementById('compSearch').value.trim().toLowerCase();
+    const list = state.components
+      .filter((c) => !q || `${c.name} ${c.notes} ${c.ingredients.map((i) => i.ingredientName).join(' ')}`.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
 
-    const container = document.getElementById('mealsContainer');
+    const container = document.getElementById('componentsContainer');
     if (!list.length) {
-      container.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No meals yet. Tap <strong>+ Create Meal</strong> or import your Excel spreadsheet in <strong>Settings</strong>.</div>`;
+      container.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No meal components yet. Tap <strong>+ Create Component</strong> to build reusable sets like <em>House Salad</em> or <em>Seasoned Rice</em>.</div>`;
       return;
     }
 
     container.innerHTML = list
-      .map((m) => {
-        const ingListHtml = m.ingredients.length
-          ? m.ingredients
+      .map((c) => {
+        const usedCount = countMealsUsingComponent(c);
+        const ingListHtml = c.ingredients.length
+          ? c.ingredients
               .map((ing) => {
                 const inv = state.inventory.find((i) => i.name.toLowerCase() === ing.ingredientName.toLowerCase());
                 const unit = inv ? inv.unit || 'servings' : 'servings';
@@ -1603,6 +1686,84 @@
         return `
           <div class="card">
             <div class="card-header">
+              <div class="card-title">🧩 ${escHtml(c.name)}</div>
+              <span class="badge ${usedCount ? 'badge-info' : 'badge-neutral'}">Used in ${usedCount} meal${usedCount === 1 ? '' : 's'}</span>
+            </div>
+            ${c.notes ? `<div class="card-meta"><span>📝 ${escHtml(c.notes)}</span></div>` : ''}
+            <ul style="margin:4px 0 0 18px;padding:0;font-size:0.86rem;line-height:1.45;">
+              ${ingListHtml}
+            </ul>
+            <div class="card-footer">
+              <button type="button" class="btn btn-sm" data-comp-cook="${escHtml(c.id)}">🍳 Cook &amp; Deduct</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-comp-edit="${escHtml(c.id)}">Edit</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function renderMeals() {
+    renderUndoLastCookButton();
+    const q = document.getElementById('mealSearch').value.trim().toLowerCase();
+    const list = state.meals
+      .filter((m) => {
+        if (!q) return true;
+        const compNames = (m.components || []).map((c) => c.componentName).join(' ');
+        return `${m.name} ${m.code} ${m.mealType} ${m.notes} ${compNames}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const container = document.getElementById('mealsContainer');
+    if (!list.length) {
+      container.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No meals yet. Tap <strong>+ Create Meal</strong> or import your Excel spreadsheet in <strong>Settings</strong>.</div>`;
+      return;
+    }
+
+    container.innerHTML = list
+      .map((m) => {
+        const compBlocksHtml = (m.components || [])
+          .map((ref) => {
+            const comp = resolveComponentRef(ref);
+            const label = comp ? comp.name : ref.componentName || 'Component';
+            const mult = Math.max(0.25, toNum(ref.servingsUsed, 1));
+            const breakdown = comp && comp.ingredients.length
+              ? comp.ingredients
+                  .map((ing) => {
+                    const inv = state.inventory.find((i) => i.name.toLowerCase() === ing.ingredientName.toLowerCase());
+                    const unit = inv ? inv.unit || 'servings' : 'servings';
+                    return `${escHtml(ing.ingredientName)} (${fmtNum(ing.servingsUsed * mult)} ${escHtml(unit)})`;
+                  })
+                  .join(', ')
+              : 'No ingredients linked';
+            return `
+              <div class="comp-chip-block">
+                <div class="comp-chip-header">
+                  <span>🧩 ${escHtml(label)}</span>
+                  <span class="badge badge-info">× ${fmtNum(mult)}</span>
+                </div>
+                <div class="comp-chip-sub">${breakdown}</div>
+              </div>`;
+          })
+          .join('');
+
+        const ingListHtml = m.ingredients.length
+          ? `<ul style="margin:4px 0 0 18px;padding:0;font-size:0.86rem;line-height:1.45;">` +
+            m.ingredients
+              .map((ing) => {
+                const inv = state.inventory.find((i) => i.name.toLowerCase() === ing.ingredientName.toLowerCase());
+                const unit = inv ? inv.unit || 'servings' : 'servings';
+                return `<li>${escHtml(ing.ingredientName)} — <strong>${fmtNum(ing.servingsUsed)} ${escHtml(unit)}</strong></li>`;
+              })
+              .join('') +
+            `</ul>`
+          : !compBlocksHtml
+          ? `<div style="font-size:0.84rem;color:var(--text-muted);">No components or ingredients linked yet</div>`
+          : '';
+
+        return `
+          <div class="card">
+            <div class="card-header">
               <div class="card-title">${escHtml(m.name)}</div>
               <span class="badge badge-ok">${escHtml(m.code || autoCode(m.name))}</span>
             </div>
@@ -1610,9 +1771,8 @@
               <span>${escHtml(m.mealType || 'Dinner')}</span>
               ${m.notes ? `<span>• ${escHtml(m.notes)}</span>` : ''}
             </div>
-            <ul style="margin:4px 0 0 18px;padding:0;font-size:0.86rem;line-height:1.45;">
-              ${ingListHtml}
-            </ul>
+            ${compBlocksHtml}
+            ${ingListHtml}
             <div class="card-footer">
               <button type="button" class="btn btn-sm" data-meal-cook="${escHtml(m.id)}">🍳 Cook &amp; Deduct</button>
               <button type="button" class="btn btn-secondary btn-sm" data-meal-edit="${escHtml(m.id)}">Edit</button>
@@ -1640,12 +1800,11 @@
       });
       return restored;
     }
-    // Fallback for meals cooked before v12 (no per-cook deduction record stored)
     const meal = state.meals.find(
       (m) => (fallbackMealId && m.id === fallbackMealId) || (fallbackMealName && m.name.toLowerCase() === fallbackMealName.toLowerCase())
     );
-    if (meal && Array.isArray(meal.ingredients)) {
-      meal.ingredients.forEach((ing) => {
+    if (meal) {
+      getEffectiveIngredientsForMeal(meal).forEach((ing) => {
         const inv = state.inventory.find((i) => i.name.toLowerCase() === ing.ingredientName.toLowerCase());
         if (inv) {
           inv.currentServings = Math.round((inv.currentServings + ing.servingsUsed) * 100) / 100;
@@ -1656,11 +1815,9 @@
     return restored;
   }
 
-  function cookMealById(mealId, scheduleEntry = null) {
-    const meal = state.meals.find((m) => m.id === mealId);
-    if (!meal) return false;
+  function deductIngredientListFromPantry(ingList) {
     const deductions = [];
-    meal.ingredients.forEach((ing) => {
+    ingList.forEach((ing) => {
       const inv = state.inventory.find((i) => i.name.toLowerCase() === ing.ingredientName.toLowerCase());
       if (inv) {
         const before = inv.currentServings;
@@ -1672,9 +1829,18 @@
         }
       }
     });
+    return deductions;
+  }
+
+  function cookMealById(mealId, scheduleEntry = null) {
+    const meal = state.meals.find((m) => m.id === mealId);
+    if (!meal) return false;
+    const effectiveIngs = getEffectiveIngredientsForMeal(meal);
+    const deductions = deductIngredientListFromPantry(effectiveIngs);
 
     const record = {
       id: uid('cook'),
+      kind: 'meal',
       mealId: meal.id,
       mealName: meal.name,
       scheduleId: scheduleEntry ? scheduleEntry.id : null,
@@ -1695,7 +1861,7 @@
     saveState();
     renderAll();
 
-    if (!meal.ingredients.length) {
+    if (!effectiveIngs.length) {
       showToast(`Cooked "${meal.name}" (no linked ingredients).`, 8000, {
         label: 'Undo',
         onClick: () => undoCookByRecordId(record.id)
@@ -1703,6 +1869,46 @@
     } else {
       showToast(
         `Cooked "${meal.name}" — deducted ${deductions.length} ingredient${deductions.length === 1 ? '' : 's'}.`,
+        8000,
+        {
+          label: 'Undo',
+          onClick: () => undoCookByRecordId(record.id)
+        }
+      );
+    }
+    return true;
+  }
+
+  function cookComponentById(compId) {
+    const comp = state.components.find((c) => c.id === compId);
+    if (!comp) return false;
+    const deductions = deductIngredientListFromPantry(comp.ingredients || []);
+
+    const record = {
+      id: uid('cook'),
+      kind: 'component',
+      componentId: comp.id,
+      mealName: comp.name,
+      scheduleId: null,
+      cookedAt: new Date().toISOString(),
+      deductions
+    };
+
+    if (!Array.isArray(state.cookHistory)) state.cookHistory = [];
+    state.cookHistory.push(record);
+    if (state.cookHistory.length > 25) state.cookHistory = state.cookHistory.slice(-25);
+
+    saveState();
+    renderAll();
+
+    if (!comp.ingredients.length) {
+      showToast(`Cooked "${comp.name}" (no linked ingredients).`, 8000, {
+        label: 'Undo',
+        onClick: () => undoCookByRecordId(record.id)
+      });
+    } else {
+      showToast(
+        `Cooked "${comp.name}" — deducted ${deductions.length} ingredient${deductions.length === 1 ? '' : 's'}.`,
         8000,
         {
           label: 'Undo',
@@ -1909,7 +2115,7 @@
           <button type="button" class="picker-item-btn" data-pick-meal-id="${escHtml(m.id)}">
             <div class="picker-item-main">
               <span class="picker-item-title">${escHtml(m.name)}</span>
-              <span class="picker-item-sub">${m.ingredients.length} ingredient${m.ingredients.length === 1 ? '' : 's'}${m.notes ? ' • ' + escHtml(m.notes) : ''}</span>
+              <span class="picker-item-sub">${getEffectiveIngredientsForMeal(m).length} ingredient${getEffectiveIngredientsForMeal(m).length === 1 ? '' : 's'}${(m.components && m.components.length) ? ` (${m.components.length} component${m.components.length === 1 ? '' : 's'})` : ''}${m.notes ? ' • ' + escHtml(m.notes) : ''}</span>
             </div>
             <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
               ${mealTypeBadgeHtml(m.mealType || 'Dinner')}
@@ -2146,8 +2352,8 @@
     refreshAllOpenModalFabs();
   }
 
-  function addMealIngredientRow(ingName = '', servingsUsed = 1) {
-    const list = document.getElementById('mealIngredientsList');
+  function addIngredientRowToList(containerId, ingName = '', servingsUsed = 1) {
+    const list = document.getElementById(containerId);
     const row = document.createElement('div');
     row.className = 'ing-row';
     const labelText = formatIngPickButtonText(ingName);
@@ -2170,6 +2376,108 @@
     refreshAllOpenModalFabs();
   }
 
+  function addMealIngredientRow(ingName = '', servingsUsed = 1) {
+    addIngredientRowToList('mealIngredientsList', ingName, servingsUsed);
+  }
+
+  function addCompIngredientRow(ingName = '', servingsUsed = 1) {
+    addIngredientRowToList('compIngredientsList', ingName, servingsUsed);
+  }
+
+  function formatCompPickButtonText(compId, compName) {
+    const comp = resolveComponentRef({ componentId: compId, componentName: compName });
+    if (comp) return `🧩 ${comp.name} (${comp.ingredients.length} ing)`;
+    if (compName) return `🧩 ${compName}`;
+    return '-- Select Component --';
+  }
+
+  function addMealComponentRow(compId = '', compName = '', servingsUsed = 1) {
+    const list = document.getElementById('mealComponentsList');
+    const row = document.createElement('div');
+    row.className = 'comp-row';
+    const comp = resolveComponentRef({ componentId: compId, componentName: compName });
+    const resolvedId = comp ? comp.id : compId;
+    const resolvedName = comp ? comp.name : compName;
+    const labelText = formatCompPickButtonText(resolvedId, resolvedName);
+
+    row.innerHTML = `
+      <button type="button" class="ing-pick-btn ${resolvedName ? '' : 'placeholder'}" data-comp-id="${escHtml(resolvedId)}" data-comp-name="${escHtml(resolvedName)}">
+        <span class="ing-pick-label">${escHtml(labelText)}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
+      <input type="number" class="comp-qty" step="0.25" min="0.25" value="${fmtNum(servingsUsed)}" title="Portions / Multiplier" />
+      <button type="button" class="btn btn-danger btn-sm comp-remove" aria-label="Remove component">✕</button>
+    `;
+    const pickBtn = row.querySelector('.ing-pick-btn');
+    pickBtn.addEventListener('click', () => openCompPickerModal(pickBtn));
+    row.querySelector('.comp-remove').addEventListener('click', () => {
+      row.remove();
+      refreshAllOpenModalFabs();
+    });
+    list.appendChild(row);
+    refreshAllOpenModalFabs();
+  }
+
+  function openCompPickerModal(targetBtn) {
+    if (!state.components.length) {
+      showToast('Create a reusable component on the 🧩 Components tab first.');
+      return;
+    }
+    activeCompRowBtn = targetBtn;
+    const searchEl = document.getElementById('compPickerSearch');
+    searchEl.value = '';
+    delete cursorMap[searchEl.id];
+    renderCompPicker();
+    document.getElementById('compPickerModal').classList.remove('hidden');
+    refreshAllOpenModalFabs();
+  }
+
+  function renderCompPicker() {
+    const q = document.getElementById('compPickerSearch').value.trim().toLowerCase();
+    const matches = state.components
+      .filter((c) => !q || `${c.name} ${c.notes} ${c.ingredients.map((i) => i.ingredientName).join(' ')}`.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const listEl = document.getElementById('compPickerList');
+    if (!matches.length) {
+      listEl.innerHTML = `<div class="settings-note" style="padding:12px 0;">No matching components found.</div>`;
+    } else {
+      listEl.innerHTML = matches
+        .map((c) => {
+          const preview = c.ingredients.map((i) => `${i.ingredientName} (${fmtNum(i.servingsUsed)})`).join(', ') || 'No ingredients yet';
+          return `
+          <button type="button" class="picker-item-btn" data-pick-comp-id="${escHtml(c.id)}">
+            <div class="picker-item-main">
+              <span class="picker-item-title">🧩 ${escHtml(c.name)}</span>
+              <span class="picker-item-sub">${escHtml(preview)}</span>
+            </div>
+            <span class="badge badge-info">${c.ingredients.length} ing</span>
+          </button>`;
+        })
+        .join('');
+    }
+    refreshModalScrollFabs(document.getElementById('compPickerModal'));
+  }
+
+  function openComponentModal(comp = null) {
+    document.getElementById('compModalTitle').textContent = comp ? 'Edit Component' : 'Create Component';
+    document.getElementById('compId').value = comp ? comp.id : '';
+    document.getElementById('compName').value = comp ? comp.name : '';
+    document.getElementById('compNotes').value = comp ? comp.notes || '' : '';
+    document.getElementById('btnDeleteComponent').classList.toggle('hidden', !comp);
+    ['compName', 'compNotes'].forEach((id) => delete cursorMap[id]);
+
+    const list = document.getElementById('compIngredientsList');
+    list.innerHTML = '';
+    if (comp && comp.ingredients.length) {
+      comp.ingredients.forEach((ing) => addCompIngredientRow(ing.ingredientName, ing.servingsUsed));
+    } else {
+      addCompIngredientRow('', 1);
+    }
+    document.getElementById('componentModal').classList.remove('hidden');
+    refreshAllOpenModalFabs();
+  }
+
   function openMealModal(meal = null) {
     document.getElementById('mealModalTitle').textContent = meal ? 'Edit Meal' : 'Create Meal';
     document.getElementById('mealId').value = meal ? meal.id : '';
@@ -2180,11 +2488,17 @@
     document.getElementById('btnDeleteMeal').classList.toggle('hidden', !meal);
     ['mealName', 'mealCode', 'mealNotes'].forEach((id) => delete cursorMap[id]);
 
+    const compList = document.getElementById('mealComponentsList');
+    compList.innerHTML = '';
+    if (meal && Array.isArray(meal.components) && meal.components.length) {
+      meal.components.forEach((c) => addMealComponentRow(c.componentId, c.componentName, c.servingsUsed));
+    }
+
     const list = document.getElementById('mealIngredientsList');
     list.innerHTML = '';
     if (meal && meal.ingredients.length) {
       meal.ingredients.forEach((ing) => addMealIngredientRow(ing.ingredientName, ing.servingsUsed));
-    } else {
+    } else if (!meal || !(meal.components && meal.components.length)) {
       addMealIngredientRow('', 1);
     }
     document.getElementById('mealModal').classList.remove('hidden');
@@ -2280,6 +2594,7 @@
           state.inventory = [];
           state.meals = [];
           state.schedule = [];
+          if (wb.SheetNames.includes('Meal Components')) state.components = [];
           if (wb.SheetNames.includes('Household')) state.household = [];
         }
 
@@ -2351,6 +2666,32 @@
           });
         }
 
+        if (wb.SheetNames.includes('Meal Components')) {
+          const rows = XLSX.utils.sheet_to_json(wb.Sheets['Meal Components'], { defval: '' });
+          const compMap = {};
+          rows.forEach((r) => {
+            const compName = String(r['Component Name'] || '').trim();
+            const ingName = String(r['Ingredient'] || '').trim();
+            if (!compName) return;
+            const key = compName.toLowerCase();
+            if (!compMap[key]) compMap[key] = { name: compName, notes: String(r['Notes'] || '').trim(), list: [] };
+            if (r['Notes'] && !compMap[key].notes) compMap[key].notes = String(r['Notes']).trim();
+            if (ingName) {
+              compMap[key].list.push({ ingredientName: ingName, servingsUsed: Math.max(0.25, toNum(r['Servings Used'], 1)) });
+            }
+          });
+          Object.values(compMap).forEach(({ name, notes, list }) => {
+            let comp = state.components.find((c) => c.name.toLowerCase() === name.toLowerCase());
+            if (!comp) {
+              comp = normalizeComponent({ name, notes, ingredients: list });
+              state.components.push(comp);
+            } else {
+              if (notes) comp.notes = notes;
+              comp.ingredients = list;
+            }
+          });
+        }
+
         if (wb.SheetNames.includes('Meal Ingredients')) {
           const rows = XLSX.utils.sheet_to_json(wb.Sheets['Meal Ingredients'], { defval: '' });
           const mealMap = {};
@@ -2359,17 +2700,28 @@
             const ingName = String(r['Ingredient'] || '').trim();
             if (!mealName || !ingName) return;
             const qty = Math.max(0.25, toNum(r['Servings Used'], 1));
-            if (!mealMap[mealName.toLowerCase()]) mealMap[mealName.toLowerCase()] = { name: mealName, list: [] };
-            mealMap[mealName.toLowerCase()].list.push({ ingredientName: ingName, servingsUsed: qty });
+            const rowType = String(r['Type'] || '').trim().toLowerCase();
+            if (!mealMap[mealName.toLowerCase()]) mealMap[mealName.toLowerCase()] = { name: mealName, ings: [], comps: [] };
+            if (rowType === 'component') {
+              const comp = state.components.find((c) => c.name.toLowerCase() === ingName.toLowerCase());
+              mealMap[mealName.toLowerCase()].comps.push({
+                componentId: comp ? comp.id : '',
+                componentName: comp ? comp.name : ingName,
+                servingsUsed: qty
+              });
+            } else {
+              mealMap[mealName.toLowerCase()].ings.push({ ingredientName: ingName, servingsUsed: qty });
+            }
           });
 
-          Object.values(mealMap).forEach(({ name, list }) => {
+          Object.values(mealMap).forEach(({ name, ings, comps }) => {
             let meal = state.meals.find((m) => m.name.toLowerCase() === name.toLowerCase());
             if (!meal) {
-              meal = normalizeMeal({ name, ingredients: list });
+              meal = normalizeMeal({ name, ingredients: ings, components: comps });
               state.meals.push(meal);
             } else {
-              meal.ingredients = list;
+              meal.ingredients = ings;
+              if (comps.length) meal.components = comps;
             }
           });
         }
@@ -2472,15 +2824,42 @@
 
     const miRows = [];
     state.meals.forEach((m) => {
+      (m.components || []).forEach((ref) => {
+        const comp = resolveComponentRef(ref);
+        miRows.push({
+          'Meal Name': m.name,
+          Ingredient: comp ? comp.name : ref.componentName,
+          'Servings Used': ref.servingsUsed,
+          Type: 'Component'
+        });
+      });
       m.ingredients.forEach((ing) => {
         miRows.push({
           'Meal Name': m.name,
           Ingredient: ing.ingredientName,
-          'Servings Used': ing.servingsUsed
+          'Servings Used': ing.servingsUsed,
+          Type: 'Ingredient'
         });
       });
     });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(miRows), 'Meal Ingredients');
+
+    const compRows = [];
+    state.components.forEach((c) => {
+      if (!c.ingredients.length) {
+        compRows.push({ 'Component Name': c.name, Ingredient: '', 'Servings Used': '', Notes: c.notes || '' });
+      } else {
+        c.ingredients.forEach((ing) => {
+          compRows.push({
+            'Component Name': c.name,
+            Ingredient: ing.ingredientName,
+            'Servings Used': ing.servingsUsed,
+            Notes: c.notes || ''
+          });
+        });
+      }
+    });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(compRows), 'Meal Components');
 
     const hhRows = state.household.map((h) => ({
       Item: h.name,
@@ -2535,6 +2914,7 @@
           inventory: Array.isArray(parsed.inventory) ? parsed.inventory.map(normalizeInvItem) : [],
           household: Array.isArray(parsed.household) ? parsed.household.map(normalizeHouseholdItem) : [],
           meals: Array.isArray(parsed.meals) ? parsed.meals.map(normalizeMeal) : [],
+          components: Array.isArray(parsed.components) ? parsed.components.map(normalizeComponent) : [],
           schedule: Array.isArray(parsed.schedule) ? parsed.schedule : [],
           extraItems: Array.isArray(parsed.extraItems) ? parsed.extraItems.map(normalizeExtra) : [],
           extraHistory: Array.isArray(parsed.extraHistory) ? parsed.extraHistory.map(normalizeExtraHistory) : [],
@@ -2560,6 +2940,7 @@
     renderHouseholdItems();
     renderHouseholdCalendar();
     renderMeals();
+    renderComponents();
     renderMealCalendar();
     renderLegend();
     renderSettingsCustomStores();
@@ -2977,6 +3358,11 @@
                 if (ing.ingredientName.toLowerCase() === oldName.toLowerCase()) ing.ingredientName = data.name;
               });
             });
+            state.components.forEach((c) => {
+              c.ingredients.forEach((ing) => {
+                if (ing.ingredientName.toLowerCase() === oldName.toLowerCase()) ing.ingredientName = data.name;
+              });
+            });
           }
         }
       } else {
@@ -3164,7 +3550,111 @@
       const last = state.cookHistory[state.cookHistory.length - 1];
       undoCookByRecordId(last.id);
     });
+    document.getElementById('btnAddMealCompRow').addEventListener('click', () => addMealComponentRow('', '', 1));
     document.getElementById('btnAddMealIngRow').addEventListener('click', () => addMealIngredientRow('', 1));
+    document.getElementById('btnAddCompIngRow').addEventListener('click', () => addCompIngredientRow('', 1));
+
+    // Components tab events
+    document.getElementById('compSearch').addEventListener('input', renderComponents);
+    document.getElementById('btnCreateComponent').addEventListener('click', () => openComponentModal(null));
+    document.getElementById('btnUndoLastCookComp').addEventListener('click', () => {
+      if (!state.cookHistory || !state.cookHistory.length) return;
+      const last = state.cookHistory[state.cookHistory.length - 1];
+      undoCookByRecordId(last.id);
+    });
+    document.getElementById('componentsContainer').addEventListener('click', (e) => {
+      const cook = e.target.closest('[data-comp-cook]');
+      if (cook) {
+        cookComponentById(cook.dataset.compCook);
+        return;
+      }
+      const edit = e.target.closest('[data-comp-edit]');
+      if (edit) {
+        const comp = state.components.find((c) => c.id === edit.dataset.compEdit);
+        if (comp) openComponentModal(comp);
+      }
+    });
+
+    document.getElementById('componentForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = document.getElementById('compId').value;
+      const name = document.getElementById('compName').value.trim();
+      if (!name) return;
+      const ingredients = Array.from(document.querySelectorAll('#compIngredientsList .ing-row'))
+        .map((row) => ({
+          ingredientName: (row.querySelector('.ing-pick-btn')?.dataset.ingName || '').trim(),
+          servingsUsed: Math.max(0.25, toNum(row.querySelector('.ing-qty').value, 1))
+        }))
+        .filter((ing) => ing.ingredientName);
+
+      const comp = normalizeComponent({
+        id: id || uid('comp'),
+        name,
+        notes: document.getElementById('compNotes').value.trim(),
+        ingredients
+      });
+
+      if (id) {
+        const idx = state.components.findIndex((c) => c.id === id);
+        if (idx >= 0) {
+          const oldName = state.components[idx].name;
+          state.components[idx] = comp;
+          state.meals.forEach((m) => {
+            (m.components || []).forEach((ref) => {
+              if (ref.componentId === id || (oldName && ref.componentName.toLowerCase() === oldName.toLowerCase())) {
+                ref.componentId = comp.id;
+                ref.componentName = comp.name;
+              }
+            });
+          });
+        }
+      } else {
+        state.components.push(comp);
+      }
+      saveState();
+      document.getElementById('componentModal').classList.add('hidden');
+      renderAll();
+      showToast(id ? `Updated component "${comp.name}".` : `Created component "${comp.name}".`);
+    });
+
+    document.getElementById('btnDeleteComponent').addEventListener('click', () => {
+      const id = document.getElementById('compId').value;
+      if (!id) return;
+      const comp = state.components.find((c) => c.id === id);
+      const usedCount = comp ? countMealsUsingComponent(comp) : 0;
+      const msg = usedCount
+        ? `Delete component "${comp.name}"? It is currently attached to ${usedCount} meal${usedCount === 1 ? '' : 's'} and will be removed from them.`
+        : `Delete component "${comp ? comp.name : 'this component'}"?`;
+      if (!window.confirm(msg)) return;
+      state.components = state.components.filter((c) => c.id !== id);
+      state.meals.forEach((m) => {
+        if (Array.isArray(m.components)) {
+          m.components = m.components.filter(
+            (ref) => ref.componentId !== id && (!comp || ref.componentName.toLowerCase() !== comp.name.toLowerCase())
+          );
+        }
+      });
+      saveState();
+      document.getElementById('componentModal').classList.add('hidden');
+      renderAll();
+      showToast('Component deleted.');
+    });
+
+    // Select Component Picker events
+    document.getElementById('compPickerSearch').addEventListener('input', renderCompPicker);
+    document.getElementById('compPickerList').addEventListener('click', (e) => {
+      const itemBtn = e.target.closest('[data-pick-comp-id]');
+      if (!itemBtn || !activeCompRowBtn) return;
+      const comp = state.components.find((c) => c.id === itemBtn.dataset.pickCompId);
+      if (!comp) return;
+      activeCompRowBtn.dataset.compId = comp.id;
+      activeCompRowBtn.dataset.compName = comp.name;
+      activeCompRowBtn.classList.remove('placeholder');
+      const lbl = activeCompRowBtn.querySelector('.ing-pick-label');
+      if (lbl) lbl.textContent = formatCompPickButtonText(comp.id, comp.name);
+      document.getElementById('compPickerModal').classList.add('hidden');
+      activeCompRowBtn = null;
+    });
 
     document.getElementById('mealsContainer').addEventListener('click', (e) => {
       const cook = e.target.closest('[data-meal-cook]');
@@ -3184,6 +3674,17 @@
       const id = document.getElementById('mealId').value;
       const name = document.getElementById('mealName').value.trim();
       if (!name) return;
+      const components = Array.from(document.querySelectorAll('#mealComponentsList .comp-row'))
+        .map((row) => {
+          const btn = row.querySelector('.ing-pick-btn');
+          return {
+            componentId: (btn?.dataset.compId || '').trim(),
+            componentName: (btn?.dataset.compName || '').trim(),
+            servingsUsed: Math.max(0.25, toNum(row.querySelector('.comp-qty').value, 1))
+          };
+        })
+        .filter((c) => c.componentId || c.componentName);
+
       const ingredients = Array.from(document.querySelectorAll('#mealIngredientsList .ing-row'))
         .map((row) => ({
           ingredientName: (row.querySelector('.ing-pick-btn')?.dataset.ingName || '').trim(),
@@ -3197,6 +3698,7 @@
         mealType: document.getElementById('mealType').value,
         code: document.getElementById('mealCode').value.trim() || autoCode(name),
         notes: document.getElementById('mealNotes').value.trim(),
+        components,
         ingredients
       });
 

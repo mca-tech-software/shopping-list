@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shopping-list-v13';
+const CACHE_NAME = 'shopping-list-v14';
 const APP_ASSETS = [
   './',
   './index.html',

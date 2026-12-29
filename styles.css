@@ -1443,3 +1443,34 @@ input:focus, select:focus, textarea:focus {
   .form-grid-2 { grid-template-columns: 1fr; }
   .tab-btn { font-size: 0.78rem; padding: 10px 4px; }
 }
+
+/* Meal Components Styling */
+.comp-row {
+  display: grid;
+  grid-template-columns: 1fr 90px 36px;
+  gap: 6px;
+  align-items: center;
+}
+.comp-chip-block {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 0.84rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.comp-chip-header {
+  font-weight: 700;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.comp-chip-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}

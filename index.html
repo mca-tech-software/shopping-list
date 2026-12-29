@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#166534" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Shopping List v13</title>
+  <title>Shopping List v14</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -29,7 +29,7 @@
   <header class="app-header">
     <div class="brand">
       <h1>Shopping List</h1>
-      <span class="version-pill" id="headerVersion">v13</span>
+      <span class="version-pill" id="headerVersion">v14</span>
     </div>
     <div class="header-actions">
       <button type="button" id="btnThemeToggle" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">🌙</button>
@@ -150,6 +150,7 @@
     <section id="tab-meals" class="tab-panel hidden">
       <div class="subtab-bar" role="tablist">
         <button type="button" class="subtab-btn active" data-meals-view="list">🍽️ Meals List</button>
+        <button type="button" class="subtab-btn" data-meals-view="components">🧩 Components</button>
         <button type="button" class="subtab-btn" data-meals-view="calendar">📅 Calendar</button>
       </div>
 
@@ -164,6 +165,19 @@
           <button type="button" id="btnUndoLastCook" class="btn btn-secondary hidden">↩️ Undo Last Cook</button>
         </div>
         <div id="mealsContainer" class="card-grid"></div>
+      </div>
+
+      <!-- Meals Sub-View: Reusable Components -->
+      <div id="mealsView-components" class="hidden">
+        <div class="toolbar">
+          <div class="voice-input-wrap grow">
+            <input type="text" id="compSearch" placeholder="Search components (e.g., Salad, Rice)..." autocomplete="off" />
+            <button type="button" class="mic-btn" data-voice-target="compSearch" title="Voice search components" aria-label="Voice search components">🎤</button>
+          </div>
+          <button type="button" id="btnCreateComponent" class="btn">+ Create Component</button>
+          <button type="button" id="btnUndoLastCookComp" class="btn btn-secondary hidden">↩️ Undo Last Cook</button>
+        </div>
+        <div id="componentsContainer" class="card-grid"></div>
       </div>
 
       <!-- Meals Sub-View: Calendar -->
@@ -483,7 +497,12 @@
             </div>
           </div>
           <div class="form-group">
-            <label>Ingredients &amp; Servings Used</label>
+            <label>Meal Components &amp; Portions (e.g., Salad, Rice)</label>
+            <div id="mealComponentsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+            <button type="button" id="btnAddMealCompRow" class="btn btn-secondary btn-sm" style="align-self:flex-start;margin-top:4px;">+ Add Component</button>
+          </div>
+          <div class="form-group">
+            <label>Individual Ingredients &amp; Servings Used</label>
             <div id="mealIngredientsList" style="display:flex;flex-direction:column;gap:6px;"></div>
             <button type="button" id="btnAddMealIngRow" class="btn btn-secondary btn-sm" style="align-self:flex-start;margin-top:4px;">+ Add Ingredient</button>
           </div>
@@ -605,7 +624,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h3>App Updates (Manual Only)</h3>
-          <p class="settings-note">Current version: <strong id="settingsVersionText">v13</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
+          <p class="settings-note">Current version: <strong id="settingsVersionText">v14</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="btnCheckUpdates" class="btn">Check for Updates</button>
             <span id="updateCheckStatus" class="settings-note"></span>
@@ -640,7 +659,7 @@
 
         <div class="settings-section">
           <h3>Excel Spreadsheet (.xlsx)</h3>
-          <p class="settings-note">Supports <code>Inventory</code>, <code>Dinners</code>, <code>Meal Ingredients</code>, and optional <code>Household</code> tabs (including the optional <code>Unit</code> column).</p>
+          <p class="settings-note">Supports <code>Inventory</code>, <code>Dinners</code>, <code>Meal Ingredients</code>, <code>Meal Components</code>, and optional <code>Household</code> tabs (including the optional <code>Unit</code> column).</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btnImportExcelMerge" class="btn btn-secondary btn-sm">📥 Import Excel (Merge)</button>
             <button type="button" id="btnImportExcelReplace" class="btn btn-secondary btn-sm">📥 Import Excel (Replace)</button>
@@ -651,7 +670,7 @@
 
         <div class="settings-section">
           <h3>JSON Backup &amp; Restore</h3>
-          <p class="settings-note">Saves Pantry, Household schedules, Meals, Calendars, Custom Stores, Themes, and Remembered Extra Items.</p>
+          <p class="settings-note">Saves Pantry, Household schedules, Meals, Meal Components, Calendars, Custom Stores, Themes, and Remembered Extra Items.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btnExportJson" class="btn btn-secondary btn-sm">💾 Export JSON Backup</button>
             <button type="button" id="btnImportJson" class="btn btn-secondary btn-sm">📂 Restore JSON Backup</button>
@@ -717,6 +736,76 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-close-modal="mealPickerModal" style="margin-left:auto;">Cancel</button>
+      </div>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL 10: CREATE / EDIT MEAL COMPONENT -->
+  <div id="componentModal" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="compModalTitle">
+      <div class="modal-header">
+        <h2 id="compModalTitle">Create Component</h2>
+        <button type="button" class="icon-btn" data-close-modal="componentModal" aria-label="Close">✕</button>
+      </div>
+      <form id="componentForm">
+        <div class="modal-body">
+          <input type="hidden" id="compId" />
+          <div class="form-group">
+            <label for="compName">Component Name *</label>
+            <div class="voice-input-wrap">
+              <input type="text" id="compName" required placeholder="e.g., House Salad, Seasoned Rice" />
+              <button type="button" class="mic-btn" data-voice-target="compName" data-voice-mode="title" title="Dictate component name" aria-label="Dictate component name">🎤</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="compNotes">Notes</label>
+            <div class="voice-input-wrap">
+              <input type="text" id="compNotes" placeholder="Optional prep or dressing notes" />
+              <button type="button" class="mic-btn" data-voice-target="compNotes" title="Dictate component notes" aria-label="Dictate component notes">🎤</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Ingredients &amp; Servings per Portion</label>
+            <div id="compIngredientsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+            <button type="button" id="btnAddCompIngRow" class="btn btn-secondary btn-sm" style="align-self:flex-start;margin-top:4px;">+ Add Ingredient</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnDeleteComponent" class="btn btn-danger hidden">Delete</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button type="button" class="btn btn-secondary" data-close-modal="componentModal">Cancel</button>
+            <button type="submit" class="btn">Save Component</button>
+          </div>
+        </div>
+      </form>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 11: SELECT COMPONENT PICKER (Voice Search + Floating Scroll Arrows) -->
+  <div id="compPickerModal" class="modal-backdrop picker-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="compPickerTitle">
+      <div class="modal-header">
+        <h2 id="compPickerTitle">Select Meal Component</h2>
+        <button type="button" class="icon-btn" data-close-modal="compPickerModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="voice-input-wrap">
+          <input type="text" id="compPickerSearch" placeholder="Search components..." autocomplete="off" />
+          <button type="button" class="mic-btn" data-voice-target="compPickerSearch" title="Voice search components" aria-label="Voice search components">🎤</button>
+        </div>
+        <div id="compPickerList" class="picker-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="compPickerModal" style="margin-left:auto;">Cancel</button>
       </div>
       <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
         <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
