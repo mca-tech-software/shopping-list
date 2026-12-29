@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#166534" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Shopping List v15</title>
+  <title>Shopping List v16</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -29,7 +29,7 @@
   <header class="app-header">
     <div class="brand">
       <h1>Shopping List</h1>
-      <span class="version-pill" id="headerVersion">v15</span>
+      <span class="version-pill" id="headerVersion">v16</span>
     </div>
     <div class="header-actions">
       <button type="button" id="btnThemeToggle" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">🌙</button>
@@ -241,7 +241,17 @@
             </div>
             <div class="form-group">
               <label for="foodCategory">Category</label>
-              <select id="foodCategory"></select>
+              <select id="foodCategory" data-cat-select="food"></select>
+              <div id="foodNewCatBox" class="inline-add-store hidden">
+                <div class="voice-input-wrap">
+                  <input type="text" id="foodNewCatInput" placeholder="New pantry category..." autocomplete="off" />
+                  <button type="button" class="mic-btn" data-voice-target="foodNewCatInput" data-voice-mode="title" title="Dictate pantry category" aria-label="Dictate pantry category">🎤</button>
+                </div>
+                <div class="inline-add-store-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" data-cancel-new-cat="food">Cancel</button>
+                  <button type="button" class="btn btn-sm" data-save-new-cat="food">Add Category</button>
+                </div>
+              </div>
             </div>
           </div>
           <div class="form-grid-2">
@@ -264,17 +274,17 @@
             <div class="form-group">
               <label for="foodServingsPerPkg">Servings per Package (Restock Amt)</label>
               <div class="qty-stepper form-qty-stepper" aria-label="Servings per Package">
-                <button type="button" class="qty-step-btn" data-form-step="-0.25" data-step-min="0.25" aria-label="Decrease Servings per Package">−</button>
-                <input type="number" id="foodServingsPerPkg" step="0.25" min="0.25" value="1" required />
-                <button type="button" class="qty-step-btn" data-form-step="0.25" data-step-min="0.25" aria-label="Increase Servings per Package">+</button>
+                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0.25" aria-label="Decrease Servings per Package">−</button>
+                <input type="number" id="foodServingsPerPkg" step="any" min="0.25" value="1" required />
+                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0.25" aria-label="Increase Servings per Package">+</button>
               </div>
             </div>
             <div class="form-group">
               <label for="foodCurrent">Current Servings</label>
               <div class="qty-stepper form-qty-stepper" aria-label="Current Servings">
-                <button type="button" class="qty-step-btn" data-form-step="-0.25" data-step-min="0" aria-label="Decrease Current Servings">−</button>
-                <input type="number" id="foodCurrent" step="0.25" min="0" value="1" required />
-                <button type="button" class="qty-step-btn" data-form-step="0.25" data-step-min="0" aria-label="Increase Current Servings">+</button>
+                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Current Servings">−</button>
+                <input type="number" id="foodCurrent" step="any" min="0" value="1" required />
+                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Current Servings">+</button>
               </div>
             </div>
           </div>
@@ -282,17 +292,17 @@
             <div class="form-group">
               <label for="foodWarn">Warn Threshold (Yellow)</label>
               <div class="qty-stepper form-qty-stepper" aria-label="Warn Threshold">
-                <button type="button" class="qty-step-btn" data-form-step="-0.25" data-step-min="0" aria-label="Decrease Warn Threshold">−</button>
-                <input type="number" id="foodWarn" step="0.25" min="0" value="1" required />
-                <button type="button" class="qty-step-btn" data-form-step="0.25" data-step-min="0" aria-label="Increase Warn Threshold">+</button>
+                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Warn Threshold">−</button>
+                <input type="number" id="foodWarn" step="any" min="0" value="1" required />
+                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Warn Threshold">+</button>
               </div>
             </div>
             <div class="form-group">
               <label for="foodUrgent">Urgent Threshold (Red)</label>
               <div class="qty-stepper form-qty-stepper" aria-label="Urgent Threshold">
-                <button type="button" class="qty-step-btn" data-form-step="-0.25" data-step-min="0" aria-label="Decrease Urgent Threshold">−</button>
-                <input type="number" id="foodUrgent" step="0.25" min="0" value="0" required />
-                <button type="button" class="qty-step-btn" data-form-step="0.25" data-step-min="0" aria-label="Increase Urgent Threshold">+</button>
+                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Urgent Threshold">−</button>
+                <input type="number" id="foodUrgent" step="any" min="0" value="0" required />
+                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Urgent Threshold">+</button>
               </div>
             </div>
           </div>
@@ -353,7 +363,17 @@
             </div>
             <div class="form-group">
               <label for="hhCategory">Category</label>
-              <select id="hhCategory"></select>
+              <select id="hhCategory" data-cat-select="hh"></select>
+              <div id="hhNewCatBox" class="inline-add-store hidden">
+                <div class="voice-input-wrap">
+                  <input type="text" id="hhNewCatInput" placeholder="New household category..." autocomplete="off" />
+                  <button type="button" class="mic-btn" data-voice-target="hhNewCatInput" data-voice-mode="title" title="Dictate household category" aria-label="Dictate household category">🎤</button>
+                </div>
+                <div class="inline-add-store-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" data-cancel-new-cat="hh">Cancel</button>
+                  <button type="button" class="btn btn-sm" data-save-new-cat="hh">Add Category</button>
+                </div>
+              </div>
             </div>
           </div>
           <div class="form-grid-2">
@@ -384,17 +404,17 @@
                 <div class="form-group">
                   <label for="hhCurrentQty">Current Qty on Hand</label>
                   <div class="qty-stepper form-qty-stepper" aria-label="Current Qty on Hand">
-                <button type="button" class="qty-step-btn" data-form-step="-0.5" data-step-min="0" aria-label="Decrease Current Qty on Hand">−</button>
-                <input type="number" id="hhCurrentQty" step="0.5" min="0" value="1" />
-                <button type="button" class="qty-step-btn" data-form-step="0.5" data-step-min="0" aria-label="Increase Current Qty on Hand">+</button>
+                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Current Qty on Hand">−</button>
+                <input type="number" id="hhCurrentQty" step="any" min="0" value="1" />
+                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Current Qty on Hand">+</button>
               </div>
                 </div>
                 <div class="form-group">
                   <label for="hhQtyPerPkg">Qty per Package (Restock Amt)</label>
                   <div class="qty-stepper form-qty-stepper" aria-label="Qty per Package">
-                <button type="button" class="qty-step-btn" data-form-step="-0.5" data-step-min="0.5" aria-label="Decrease Qty per Package">−</button>
-                <input type="number" id="hhQtyPerPkg" step="0.5" min="0.5" value="1" />
-                <button type="button" class="qty-step-btn" data-form-step="0.5" data-step-min="0.5" aria-label="Increase Qty per Package">+</button>
+                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0.25" aria-label="Decrease Qty per Package">−</button>
+                <input type="number" id="hhQtyPerPkg" step="any" min="0.25" value="1" />
+                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0.25" aria-label="Increase Qty per Package">+</button>
               </div>
                 </div>
               </div>
@@ -402,17 +422,17 @@
                 <div class="form-group">
                   <label for="hhWarn">Warn Threshold (Yellow)</label>
                   <div class="qty-stepper form-qty-stepper" aria-label="Warn Threshold">
-                <button type="button" class="qty-step-btn" data-form-step="-0.5" data-step-min="0" aria-label="Decrease Warn Threshold">−</button>
-                <input type="number" id="hhWarn" step="0.5" min="0" value="1" />
-                <button type="button" class="qty-step-btn" data-form-step="0.5" data-step-min="0" aria-label="Increase Warn Threshold">+</button>
+                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Warn Threshold">−</button>
+                <input type="number" id="hhWarn" step="any" min="0" value="1" />
+                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Warn Threshold">+</button>
               </div>
                 </div>
                 <div class="form-group">
                   <label for="hhUrgent">Urgent Threshold (Red)</label>
                   <div class="qty-stepper form-qty-stepper" aria-label="Urgent Threshold">
-                <button type="button" class="qty-step-btn" data-form-step="-0.5" data-step-min="0" aria-label="Decrease Urgent Threshold">−</button>
-                <input type="number" id="hhUrgent" step="0.5" min="0" value="0" />
-                <button type="button" class="qty-step-btn" data-form-step="0.5" data-step-min="0" aria-label="Increase Urgent Threshold">+</button>
+                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Urgent Threshold">−</button>
+                <input type="number" id="hhUrgent" step="any" min="0" value="0" />
+                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Urgent Threshold">+</button>
               </div>
                 </div>
               </div>
@@ -668,7 +688,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h3>App Updates (Manual Only)</h3>
-          <p class="settings-note">Current version: <strong id="settingsVersionText">v15</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
+          <p class="settings-note">Current version: <strong id="settingsVersionText">v16</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="btnCheckUpdates" class="btn">Check for Updates</button>
             <span id="updateCheckStatus" class="settings-note"></span>
@@ -701,6 +721,42 @@
           </div>
         </details>
 
+        <!-- Collapsible: Custom Categories -->
+        <details class="settings-details" id="settingsCategoriesDetails">
+          <summary>🏷️ Custom Categories</summary>
+          <div class="settings-details-body">
+            <p class="settings-note">Add your own Household or Pantry categories here or directly from any Category dropdown.</p>
+            <div class="cat-group-label">🏠 Household Categories</div>
+            <div class="voice-input-wrap">
+              <input type="text" id="settingsNewHhCatInput" placeholder="e.g., Pet Supplies, Pool &amp; Patio" autocomplete="off" />
+              <button type="button" class="mic-btn" data-voice-target="settingsNewHhCatInput" data-voice-mode="title" title="Dictate household category" aria-label="Dictate household category">🎤</button>
+              <button type="button" id="btnSettingsAddHhCat" class="btn btn-sm">+ Add</button>
+            </div>
+            <div id="settingsCustomHhCatsList" class="store-tags-wrap"></div>
+
+            <div class="cat-group-label" style="margin-top:8px;">📦 Pantry Categories</div>
+            <div class="voice-input-wrap">
+              <input type="text" id="settingsNewFoodCatInput" placeholder="e.g., Baking, Beverages, Spices" autocomplete="off" />
+              <button type="button" class="mic-btn" data-voice-target="settingsNewFoodCatInput" data-voice-mode="title" title="Dictate pantry category" aria-label="Dictate pantry category">🎤</button>
+              <button type="button" id="btnSettingsAddFoodCat" class="btn btn-sm">+ Add</button>
+            </div>
+            <div id="settingsCustomFoodCatsList" class="store-tags-wrap"></div>
+          </div>
+        </details>
+
+        <!-- Stepper Increment Setting -->
+        <div class="settings-section">
+          <h3>Quantity Stepper Increment (− / +)</h3>
+          <div class="step-inc-row">
+            <p class="settings-note" style="flex:1 1 180px;">Step size for Pantry, Household stock/threshold, and Meal/Component <strong>− / +</strong> buttons (you can still type any exact number).</p>
+            <select id="settingsStepIncrement" aria-label="Quantity stepper increment">
+              <option value="0.25">0.25</option>
+              <option value="0.5" selected>0.5 (Default)</option>
+              <option value="1">1</option>
+            </select>
+          </div>
+        </div>
+
         <div class="settings-section">
           <h3>Excel Spreadsheet (.xlsx)</h3>
           <p class="settings-note">Supports <code>Inventory</code>, <code>Dinners</code>, <code>Meal Ingredients</code>, <code>Meal Components</code>, and optional <code>Household</code> tabs (including the optional <code>Unit</code> column).</p>
@@ -714,7 +770,7 @@
 
         <div class="settings-section">
           <h3>JSON Backup &amp; Restore</h3>
-          <p class="settings-note">Saves Pantry, Household schedules, Meals, Meal Components, Calendars, Custom Stores, Themes, and Remembered Extra Items.</p>
+          <p class="settings-note">Saves Pantry, Household schedules, Meals, Meal Components, Calendars, Custom Stores &amp; Categories, Stepper Increment, Themes, and Remembered Extra Items.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btnExportJson" class="btn btn-secondary btn-sm">💾 Export JSON Backup</button>
             <button type="button" id="btnImportJson" class="btn btn-secondary btn-sm">📂 Restore JSON Backup</button>

@@ -1559,3 +1559,22 @@ input:focus, select:focus, textarea:focus {
   min-width: 0;
   font-size: 0.96rem;
 }
+
+/* Settings Stepper Increment & Custom Categories */
+.cat-group-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+.step-inc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.step-inc-row select {
+  width: auto;
+  min-width: 140px;
+}

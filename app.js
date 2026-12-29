@@ -1,28 +1,35 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v15';
+  const APP_VERSION = 'v16';
   const STORAGE_KEY = 'shopping_list_pwa_v1';
   const ADD_NEW_STORE_VAL = '__ADD_NEW_STORE__';
+  const ADD_NEW_CAT_VAL = '__ADD_NEW_CAT__';
+  const VALID_STEP_INCREMENTS = [0.25, 0.5, 1];
+  const UNDO_TOAST_MS = 10000;
 
   const DEFAULT_PANTRY_STORES = ['Costco', "Trader Joe's", 'Fred Meyer', 'Walmart', 'Other'];
   const DEFAULT_HOUSEHOLD_STORES = ['Amazon', 'Home Depot', "Lowe's", 'Ace Hardware', 'Walmart', 'Costco', 'Fred Meyer', "Trader Joe's", 'Other'];
   const DEFAULT_PANTRY_CATEGORIES = [
-    'Pantry & Sauces',
-    'Grains & Pasta',
+    'Salsa & Sauces',
+    'Pasta',
     'Dairy & Refrigerated',
     'Proteins',
     'Produce',
     'Frozen',
-    'Other'
+    'Nuts',
+    'Snacks',
+    'Dried Fruit',
+    'Cereal'
   ];
   const DEFAULT_HOUSEHOLD_CATEGORIES = [
     'Filters',
     'Lighting',
-    'Cleaning',
+    'Cleaning Supplies',
+    'Hygiene Supplies',
+    'Automotive',
     'Lawn & Garden',
-    'Hardware',
-    'Other'
+    'Hardware'
   ];
 
   const BG_THEMES = [
@@ -51,6 +58,7 @@
   // Cursor position tracker for non-erasing voice dictation
   const cursorMap = {};
   const prevStoreValue = { food: 'Costco', hh: 'Amazon', extra: 'Costco' };
+  const prevCatValue = { food: 'Salsa & Sauces', hh: 'Filters' };
 
   const nowDate = new Date();
   let mealCalYear = nowDate.getFullYear();
@@ -82,6 +90,9 @@
       bgTheme: 'default',
       bgAnimate: true,
       customStores: [],
+      customPantryCategories: [],
+      customHouseholdCategories: [],
+      stepIncrement: 0.5,
       inventory: [],
       household: [],
       meals: [],
@@ -113,12 +124,23 @@
       const customStores = Array.isArray(parsed.customStores)
         ? Array.from(new Set(parsed.customStores.map((s) => String(s || '').trim()).filter(Boolean)))
         : [];
+      const customPantryCategories = Array.isArray(parsed.customPantryCategories)
+        ? Array.from(new Set(parsed.customPantryCategories.map((c) => migratePantryCategory(c)).filter(Boolean)))
+        : [];
+      const customHouseholdCategories = Array.isArray(parsed.customHouseholdCategories)
+        ? Array.from(new Set(parsed.customHouseholdCategories.map((c) => migrateHouseholdCategory(c)).filter(Boolean)))
+        : [];
+      const parsedStep = parseFloat(parsed.stepIncrement);
+      const stepIncrement = VALID_STEP_INCREMENTS.includes(parsedStep) ? parsedStep : 0.5;
       return {
         ...base,
         ...parsed,
         bgTheme,
         bgAnimate: parsed.bgAnimate !== undefined ? Boolean(parsed.bgAnimate) : true,
         customStores,
+        customPantryCategories,
+        customHouseholdCategories,
+        stepIncrement,
         inventory: Array.isArray(parsed.inventory) ? parsed.inventory.map(normalizeInvItem) : [],
         household: Array.isArray(parsed.household) ? parsed.household.map(normalizeHouseholdItem) : [],
         meals: Array.isArray(parsed.meals) ? parsed.meals.map(normalizeMeal) : [],
@@ -136,11 +158,32 @@
     }
   }
 
+  function migratePantryCategory(cat) {
+    const clean = String(cat || '').trim();
+    if (!clean) return 'Salsa & Sauces';
+    const lower = clean.toLowerCase();
+    if (lower === 'pantry & sauces' || lower === 'pantry and sauces') return 'Salsa & Sauces';
+    if (lower === 'grains & pasta' || lower === 'grains and pasta') return 'Pasta';
+    return clean;
+  }
+
+  function migrateHouseholdCategory(cat) {
+    const clean = String(cat || '').trim();
+    if (!clean) return 'Filters';
+    if (clean.toLowerCase() === 'cleaning') return 'Cleaning Supplies';
+    return clean;
+  }
+
+  function getStepIncrement() {
+    const v = parseFloat(state.stepIncrement);
+    return VALID_STEP_INCREMENTS.includes(v) ? v : 0.5;
+  }
+
   function normalizeInvItem(item) {
     return {
       id: item.id || uid('inv'),
       name: String(item.name || item.item || '').trim(),
-      category: String(item.category || 'Other').trim() || 'Other',
+      category: migratePantryCategory(item.category),
       store: String(item.store || 'Other').trim() || 'Other',
       packageSize: String(item.packageSize || '').trim(),
       unit: String(item.unit || 'servings').trim() || 'servings',
@@ -158,7 +201,7 @@
     return {
       id: h.id || uid('hh'),
       name: String(h.name || h.item || '').trim(),
-      category: String(h.category || 'Other').trim() || 'Other',
+      category: migrateHouseholdCategory(h.category),
       store: String(h.store || 'Amazon').trim() || 'Amazon',
       modelSize: String(h.modelSize || h.packageSize || '').trim(),
       unit: String(h.unit || 'items').trim() || 'items',
@@ -684,12 +727,14 @@
 
   function getAllPantryCategories() {
     const set = new Set(DEFAULT_PANTRY_CATEGORIES);
+    (state.customPantryCategories || []).forEach((c) => c && set.add(c));
     state.inventory.forEach((i) => i.category && set.add(i.category));
     return Array.from(set);
   }
 
   function getAllHouseholdCategories() {
     const set = new Set(DEFAULT_HOUSEHOLD_CATEGORIES);
+    (state.customHouseholdCategories || []).forEach((c) => c && set.add(c));
     state.household.forEach((h) => h.category && set.add(h.category));
     return Array.from(set);
   }
@@ -705,16 +750,75 @@
     return clean;
   }
 
-  function populateSelectWithValue(selectEl, optionsList, selectedVal, fallbackVal, includeAddStore = false) {
+  function addCustomCategoryName(kind, rawName) {
+    const clean = String(rawName || '').trim();
+    if (!clean) return null;
+    const isFood = kind === 'food';
+    const migrated = isFood ? migratePantryCategory(clean) : migrateHouseholdCategory(clean);
+    const all = isFood ? getAllPantryCategories() : getAllHouseholdCategories();
+    const existing = all.find((c) => c.toLowerCase() === migrated.toLowerCase());
+    if (existing) return existing;
+    if (isFood) {
+      if (!Array.isArray(state.customPantryCategories)) state.customPantryCategories = [];
+      state.customPantryCategories.push(migrated);
+    } else {
+      if (!Array.isArray(state.customHouseholdCategories)) state.customHouseholdCategories = [];
+      state.customHouseholdCategories.push(migrated);
+    }
+    saveState();
+    return migrated;
+  }
+
+  function populateSelectWithValue(selectEl, optionsList, selectedVal, fallbackVal, addMode = false) {
     const list = Array.from(new Set(optionsList.filter(Boolean)));
     const target = selectedVal || fallbackVal;
-    if (target && target !== ADD_NEW_STORE_VAL && !list.includes(target)) list.push(target);
+    const isSpecial = target === ADD_NEW_STORE_VAL || target === ADD_NEW_CAT_VAL;
+    if (target && !isSpecial && !list.includes(target)) list.push(target);
     let html = list.map((opt) => `<option value="${escHtml(opt)}">${escHtml(opt)}</option>`).join('');
-    if (includeAddStore) {
+    if (addMode === true || addMode === 'store') {
       html += `<option value="${ADD_NEW_STORE_VAL}">+ Add New Store...</option>`;
+    } else if (addMode === 'category') {
+      html += `<option value="${ADD_NEW_CAT_VAL}">+ Add New Category...</option>`;
     }
     selectEl.innerHTML = html;
-    selectEl.value = target && target !== ADD_NEW_STORE_VAL ? target : list[0] || '';
+    selectEl.value = target && !isSpecial ? target : list[0] || '';
+  }
+
+  function renderSettingsCustomCategories() {
+    const hhEl = document.getElementById('settingsCustomHhCatsList');
+    if (hhEl) {
+      const list = state.customHouseholdCategories || [];
+      hhEl.innerHTML = !list.length
+        ? `<span class="settings-note">No custom household categories added yet.</span>`
+        : list
+            .slice()
+            .sort((a, b) => a.localeCompare(b))
+            .map(
+              (cat) => `
+              <span class="store-tag">
+                🏷️ ${escHtml(cat)}
+                <button type="button" data-del-custom-cat="hh" data-cat-val="${escHtml(cat)}" title="Remove custom category" aria-label="Remove ${escHtml(cat)}">✕</button>
+              </span>`
+            )
+            .join('');
+    }
+    const foodEl = document.getElementById('settingsCustomFoodCatsList');
+    if (foodEl) {
+      const list = state.customPantryCategories || [];
+      foodEl.innerHTML = !list.length
+        ? `<span class="settings-note">No custom pantry categories added yet.</span>`
+        : list
+            .slice()
+            .sort((a, b) => a.localeCompare(b))
+            .map(
+              (cat) => `
+              <span class="store-tag">
+                🏷️ ${escHtml(cat)}
+                <button type="button" data-del-custom-cat="food" data-cat-val="${escHtml(cat)}" title="Remove custom category" aria-label="Remove ${escHtml(cat)}">✕</button>
+              </span>`
+            )
+            .join('');
+    }
   }
 
   function renderSettingsCustomStores() {
@@ -1279,7 +1383,7 @@
     if (invCount) parts.push(`${invCount} pantry`);
     if (hhCount) parts.push(`${hhCount} household`);
     if (extraCount) parts.push(`${extraCount} extra`);
-    showToast(`Restocked / cleared: ${parts.join(', ')}.`, 8000, {
+    showToast(`Restocked / cleared: ${parts.join(', ')}.`, UNDO_TOAST_MS, {
       label: 'Undo',
       onClick: () => {
         undoSnap.invChanges.forEach((c) => {
@@ -1509,7 +1613,7 @@
     }
     saveState();
     renderAll();
-    showToast(`Marked "${h.name}" replaced — next due ${h.nextDueDate}.`, 8000, {
+    showToast(`Marked "${h.name}" replaced — next due ${h.nextDueDate}.`, UNDO_TOAST_MS, {
       label: 'Undo',
       onClick: () => {
         const cur = state.household.find((x) => x.id === id);
@@ -1944,14 +2048,14 @@
     renderAll();
 
     if (!effectiveIngs.length) {
-      showToast(`Cooked "${meal.name}" (no linked ingredients).`, 8000, {
+      showToast(`Cooked "${meal.name}" (no linked ingredients).`, UNDO_TOAST_MS, {
         label: 'Undo',
         onClick: () => undoCookByRecordId(record.id)
       });
     } else {
       showToast(
         `Cooked "${meal.name}" — deducted ${deductions.length} ingredient${deductions.length === 1 ? '' : 's'}.`,
-        8000,
+        UNDO_TOAST_MS,
         {
           label: 'Undo',
           onClick: () => undoCookByRecordId(record.id)
@@ -1984,14 +2088,14 @@
     renderAll();
 
     if (!comp.ingredients.length) {
-      showToast(`Cooked "${comp.name}" (no linked ingredients).`, 8000, {
+      showToast(`Cooked "${comp.name}" (no linked ingredients).`, UNDO_TOAST_MS, {
         label: 'Undo',
         onClick: () => undoCookByRecordId(record.id)
       });
     } else {
       showToast(
         `Cooked "${comp.name}" — deducted ${deductions.length} ingredient${deductions.length === 1 ? '' : 's'}.`,
-        8000,
+        UNDO_TOAST_MS,
         {
           label: 'Undo',
           onClick: () => undoCookByRecordId(record.id)
@@ -2344,16 +2448,66 @@
     showToast(`Added store "${added}".`);
   }
 
+  // ---------- Inline Custom Category UI Helpers ----------
+  function hideInlineNewCat(kind, restorePrevious = false) {
+    const box = document.getElementById(`${kind}NewCatBox`);
+    const inp = document.getElementById(`${kind}NewCatInput`);
+    const sel = document.getElementById(kind === 'food' ? 'foodCategory' : 'hhCategory');
+    if (box) box.classList.add('hidden');
+    if (inp) inp.value = '';
+    if (restorePrevious && sel && prevCatValue[kind]) {
+      sel.value = prevCatValue[kind];
+    }
+    refreshAllOpenModalFabs();
+  }
+
+  function handleCatSelectChange(kind, selectEl) {
+    if (selectEl.value === ADD_NEW_CAT_VAL) {
+      const box = document.getElementById(`${kind}NewCatBox`);
+      const inp = document.getElementById(`${kind}NewCatInput`);
+      if (box) box.classList.remove('hidden');
+      if (inp) {
+        inp.value = '';
+        delete cursorMap[inp.id];
+      }
+      refreshAllOpenModalFabs();
+      return;
+    }
+    prevCatValue[kind] = selectEl.value;
+    hideInlineNewCat(kind, false);
+  }
+
+  function commitInlineNewCat(kind) {
+    const inp = document.getElementById(`${kind}NewCatInput`);
+    const sel = document.getElementById(kind === 'food' ? 'foodCategory' : 'hhCategory');
+    const added = addCustomCategoryName(kind, inp ? inp.value : '');
+    if (!added) {
+      showToast('Enter a category name first.');
+      return;
+    }
+    const list = kind === 'food' ? getAllPantryCategories() : getAllHouseholdCategories();
+    populateSelectWithValue(sel, list, added, added, 'category');
+    prevCatValue[kind] = added;
+    hideInlineNewCat(kind, false);
+    populatePantryFilters();
+    populateHouseholdFilters();
+    renderSettingsCustomCategories();
+    showToast(`Added category "${added}".`);
+  }
+
   // ---------- Modals: Food, Household, Extra, Meal ----------
   function openFoodModal(item = null) {
     hideInlineNewStore('food', false);
+    hideInlineNewCat('food', false);
     document.getElementById('foodModalTitle').textContent = item ? 'Edit Food Item' : 'Add Food Item';
     document.getElementById('foodId').value = item ? item.id : '';
     document.getElementById('foodName').value = item ? item.name : '';
     const storeSel = document.getElementById('foodStore');
-    populateSelectWithValue(storeSel, getAllPantryStores(), item ? item.store : 'Costco', 'Costco', true);
+    populateSelectWithValue(storeSel, getAllPantryStores(), item ? item.store : 'Costco', 'Costco', 'store');
     prevStoreValue.food = storeSel.value;
-    populateSelectWithValue(document.getElementById('foodCategory'), getAllPantryCategories(), item ? item.category : 'Pantry & Sauces', 'Pantry & Sauces');
+    const catSel = document.getElementById('foodCategory');
+    populateSelectWithValue(catSel, getAllPantryCategories(), item ? item.category : 'Salsa & Sauces', 'Salsa & Sauces', 'category');
+    prevCatValue.food = catSel.value;
     document.getElementById('foodPkgSize').value = item ? item.packageSize : '';
     document.getElementById('foodUnit').value = item ? item.unit || 'servings' : 'servings';
     document.getElementById('foodServingsPerPkg').value = item ? item.servingsPerPackage : 1;
@@ -2387,14 +2541,17 @@
 
   function openHouseholdModal(item = null) {
     hideInlineNewStore('hh', false);
+    hideInlineNewCat('hh', false);
     hhDueDateManuallyEdited = Boolean(item && item.nextDueDate);
     document.getElementById('hhModalTitle').textContent = item ? 'Edit Household Item' : 'Add Household Item';
     document.getElementById('hhId').value = item ? item.id : '';
     document.getElementById('hhName').value = item ? item.name : '';
     const storeSel = document.getElementById('hhStore');
-    populateSelectWithValue(storeSel, getAllHouseholdStores(), item ? item.store : 'Amazon', 'Amazon', true);
+    populateSelectWithValue(storeSel, getAllHouseholdStores(), item ? item.store : 'Amazon', 'Amazon', 'store');
     prevStoreValue.hh = storeSel.value;
-    populateSelectWithValue(document.getElementById('hhCategory'), getAllHouseholdCategories(), item ? item.category : 'Filters', 'Filters');
+    const catSel = document.getElementById('hhCategory');
+    populateSelectWithValue(catSel, getAllHouseholdCategories(), item ? item.category : 'Filters', 'Filters', 'category');
+    prevCatValue.hh = catSel.value;
     document.getElementById('hhModelSize').value = item ? item.modelSize : '';
     document.getElementById('hhUnit').value = item ? item.unit || 'items' : 'items';
 
@@ -2453,7 +2610,9 @@
     if (!input) return;
     row.querySelectorAll('.qty-step-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const delta = parseFloat(btn.dataset.qtyStep || '0');
+        const step = getStepIncrement();
+        const dir = btn.dataset.qtyStep;
+        const delta = dir === 'inc' ? step : dir === 'dec' ? -step : parseFloat(dir || '0');
         const current = toNum(input.value, 1);
         const next = Math.max(0.25, Math.round((current + delta) * 100) / 100);
         input.value = fmtNum(next);
@@ -2474,9 +2633,9 @@
       </button>
       <div class="row-controls">
         <div class="qty-stepper" aria-label="Servings used">
-          <button type="button" class="qty-step-btn" data-qty-step="-0.25" aria-label="Decrease servings">−</button>
-          <input type="number" class="ing-qty" step="0.25" min="0.25" value="${fmtNum(servingsUsed)}" />
-          <button type="button" class="qty-step-btn" data-qty-step="0.25" aria-label="Increase servings">+</button>
+          <button type="button" class="qty-step-btn" data-qty-step="dec" aria-label="Decrease servings">−</button>
+          <input type="number" class="ing-qty" step="any" min="0.25" value="${fmtNum(servingsUsed)}" />
+          <button type="button" class="qty-step-btn" data-qty-step="inc" aria-label="Increase servings">+</button>
         </div>
         <button type="button" class="btn btn-danger btn-sm ing-remove" aria-label="Remove ingredient">✕</button>
       </div>
@@ -2523,9 +2682,9 @@
       </button>
       <div class="row-controls">
         <div class="qty-stepper" aria-label="Component portions">
-          <button type="button" class="qty-step-btn" data-qty-step="-0.25" aria-label="Decrease portions">−</button>
-          <input type="number" class="comp-qty" step="0.25" min="0.25" value="${fmtNum(servingsUsed)}" title="Portions / Multiplier" />
-          <button type="button" class="qty-step-btn" data-qty-step="0.25" aria-label="Increase portions">+</button>
+          <button type="button" class="qty-step-btn" data-qty-step="dec" aria-label="Decrease portions">−</button>
+          <input type="number" class="comp-qty" step="any" min="0.25" value="${fmtNum(servingsUsed)}" title="Portions / Multiplier" />
+          <button type="button" class="qty-step-btn" data-qty-step="inc" aria-label="Increase portions">+</button>
         </div>
         <button type="button" class="btn btn-danger btn-sm comp-remove" aria-label="Remove component">✕</button>
       </div>
@@ -2744,7 +2903,7 @@
             const unitVal = String(r['Unit'] || r['UNIT'] || '').trim();
             const incoming = normalizeInvItem({
               name,
-              category: r['Category'] || 'Other',
+              category: r['Category'] || '',
               store: r['Store'] || 'Other',
               packageSize: r['Package Size'] || '',
               unit: unitVal || 'servings',
@@ -2873,7 +3032,7 @@
             const trackStr = String(r['Track Stock'] ?? 'Yes').trim().toLowerCase();
             const incoming = normalizeHouseholdItem({
               name,
-              category: r['Category'] || 'Other',
+              category: r['Category'] || '',
               store: r['Store'] || 'Amazon',
               modelSize: r['Model / Size'] || r['Package Size'] || '',
               unit: r['Unit'] || 'items',
@@ -3049,6 +3208,13 @@
           customStores: Array.isArray(parsed.customStores)
             ? Array.from(new Set(parsed.customStores.map((s) => String(s || '').trim()).filter(Boolean)))
             : [],
+          customPantryCategories: Array.isArray(parsed.customPantryCategories)
+            ? Array.from(new Set(parsed.customPantryCategories.map((c) => migratePantryCategory(c)).filter(Boolean)))
+            : [],
+          customHouseholdCategories: Array.isArray(parsed.customHouseholdCategories)
+            ? Array.from(new Set(parsed.customHouseholdCategories.map((c) => migrateHouseholdCategory(c)).filter(Boolean)))
+            : [],
+          stepIncrement: VALID_STEP_INCREMENTS.includes(parseFloat(parsed.stepIncrement)) ? parseFloat(parsed.stepIncrement) : 0.5,
           inventory: Array.isArray(parsed.inventory) ? parsed.inventory.map(normalizeInvItem) : [],
           household: Array.isArray(parsed.household) ? parsed.household.map(normalizeHouseholdItem) : [],
           meals: Array.isArray(parsed.meals) ? parsed.meals.map(normalizeMeal) : [],
@@ -3086,6 +3252,9 @@
     renderMealCalendar();
     renderLegend();
     renderSettingsCustomStores();
+    renderSettingsCustomCategories();
+    const stepSel = document.getElementById('settingsStepIncrement');
+    if (stepSel) stepSel.value = String(getStepIncrement());
   }
 
   // ---------- Event Wiring ----------
@@ -3125,6 +3294,9 @@
       renderLegend();
       renderBgThemeGrid();
       renderSettingsCustomStores();
+      renderSettingsCustomCategories();
+      const stepSel = document.getElementById('settingsStepIncrement');
+      if (stepSel) stepSel.value = String(getStepIncrement());
       document.getElementById('settingsModal').classList.remove('hidden');
       refreshAllOpenModalFabs();
     });
@@ -3178,6 +3350,105 @@
       populateHouseholdFilters();
       refreshAllOpenModalFabs();
       showToast(`Removed "${storeName}".`);
+    });
+
+    // Settings Custom Categories Add & Delete (Household & Pantry)
+    document.getElementById('btnSettingsAddHhCat').addEventListener('click', () => {
+      const inp = document.getElementById('settingsNewHhCatInput');
+      const added = addCustomCategoryName('hh', inp.value);
+      if (!added) {
+        showToast('Enter a household category name first.');
+        return;
+      }
+      inp.value = '';
+      delete cursorMap[inp.id];
+      renderSettingsCustomCategories();
+      populateHouseholdFilters();
+      refreshAllOpenModalFabs();
+      showToast(`Added household category "${added}".`);
+    });
+    document.getElementById('settingsNewHhCatInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('btnSettingsAddHhCat').click();
+      }
+    });
+
+    document.getElementById('btnSettingsAddFoodCat').addEventListener('click', () => {
+      const inp = document.getElementById('settingsNewFoodCatInput');
+      const added = addCustomCategoryName('food', inp.value);
+      if (!added) {
+        showToast('Enter a pantry category name first.');
+        return;
+      }
+      inp.value = '';
+      delete cursorMap[inp.id];
+      renderSettingsCustomCategories();
+      populatePantryFilters();
+      refreshAllOpenModalFabs();
+      showToast(`Added pantry category "${added}".`);
+    });
+    document.getElementById('settingsNewFoodCatInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('btnSettingsAddFoodCat').click();
+      }
+    });
+
+    ['settingsCustomHhCatsList', 'settingsCustomFoodCatsList'].forEach((listId) => {
+      document.getElementById(listId).addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-del-custom-cat]');
+        if (!btn) return;
+        const kind = btn.dataset.delCustomCat;
+        const catName = btn.dataset.catVal;
+        if (!window.confirm(`Remove "${catName}" from your Custom Categories list?`)) return;
+        if (kind === 'food') {
+          state.customPantryCategories = (state.customPantryCategories || []).filter((c) => c !== catName);
+        } else {
+          state.customHouseholdCategories = (state.customHouseholdCategories || []).filter((c) => c !== catName);
+        }
+        saveState();
+        renderSettingsCustomCategories();
+        populatePantryFilters();
+        populateHouseholdFilters();
+        refreshAllOpenModalFabs();
+        showToast(`Removed "${catName}".`);
+      });
+    });
+
+    // Settings Stepper Increment
+    document.getElementById('settingsStepIncrement').addEventListener('change', (e) => {
+      const val = parseFloat(e.target.value);
+      state.stepIncrement = VALID_STEP_INCREMENTS.includes(val) ? val : 0.5;
+      saveState();
+      showToast(`Stepper increment set to ${fmtNum(state.stepIncrement)}.`);
+    });
+
+    // Inline "+ Add New Category..." handlers for Pantry & Household
+    ['food', 'hh'].forEach((kind) => {
+      const selId = kind === 'food' ? 'foodCategory' : 'hhCategory';
+      document.getElementById(selId).addEventListener('change', (e) => handleCatSelectChange(kind, e.target));
+      const inp = document.getElementById(`${kind}NewCatInput`);
+      if (inp) {
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitInlineNewCat(kind);
+          }
+        });
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      const saveCatBtn = e.target.closest('[data-save-new-cat]');
+      if (saveCatBtn) {
+        commitInlineNewCat(saveCatBtn.dataset.saveNewCat);
+        return;
+      }
+      const cancelCatBtn = e.target.closest('[data-cancel-new-cat]');
+      if (cancelCatBtn) {
+        hideInlineNewCat(cancelCatBtn.dataset.cancelNewCat, true);
+      }
     });
 
     // Inline "+ Add New Store..." handlers across all 3 store selects
@@ -3464,7 +3735,8 @@
       if (inc) {
         const item = state.inventory.find((i) => i.id === inc.dataset.invInc);
         if (item) {
-          item.currentServings = Math.round((item.currentServings + 0.5) * 100) / 100;
+          const step = getStepIncrement();
+          item.currentServings = Math.round((item.currentServings + step) * 100) / 100;
           saveState();
           renderAll();
         }
@@ -3474,7 +3746,8 @@
       if (dec) {
         const item = state.inventory.find((i) => i.id === dec.dataset.invDec);
         if (item) {
-          item.currentServings = Math.max(0, Math.round((item.currentServings - 0.5) * 100) / 100);
+          const step = getStepIncrement();
+          item.currentServings = Math.max(0, Math.round((item.currentServings - step) * 100) / 100);
           saveState();
           renderAll();
         }
@@ -3492,6 +3765,11 @@
       const storeVal = document.getElementById('foodStore').value;
       if (storeVal === ADD_NEW_STORE_VAL) {
         showToast('Tap "Add Store" or "Cancel" for the new store first.');
+        return;
+      }
+      const catVal = document.getElementById('foodCategory').value;
+      if (catVal === ADD_NEW_CAT_VAL) {
+        showToast('Tap "Add Category" or "Cancel" for the new category first.');
         return;
       }
       const id = document.getElementById('foodId').value;
@@ -3618,6 +3896,11 @@
       const storeVal = document.getElementById('hhStore').value;
       if (storeVal === ADD_NEW_STORE_VAL) {
         showToast('Tap "Add Store" or "Cancel" for the new store first.');
+        return;
+      }
+      const catVal = document.getElementById('hhCategory').value;
+      if (catVal === ADD_NEW_CAT_VAL) {
+        showToast('Tap "Add Category" or "Cancel" for the new category first.');
         return;
       }
       const id = document.getElementById('hhId').value;
@@ -4042,7 +4325,8 @@
       const wrap = btn.closest('.qty-stepper');
       const input = wrap ? wrap.querySelector('input[type="number"]') : null;
       if (!input) return;
-      const delta = parseFloat(btn.dataset.formStep || '0');
+      const rawStep = btn.dataset.formStep || '0';
+      const delta = rawStep === 'inc' ? getStepIncrement() : rawStep === 'dec' ? -getStepIncrement() : parseFloat(rawStep);
       const minVal = parseFloat(btn.dataset.stepMin ?? '0');
       const current = toNum(input.value, minVal);
       const next = Math.max(minVal, Math.round((current + delta) * 100) / 100);
