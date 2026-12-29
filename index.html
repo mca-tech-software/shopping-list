@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#166534" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Shopping List v12</title>
+  <title>Shopping List v13</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -29,7 +29,7 @@
   <header class="app-header">
     <div class="brand">
       <h1>Shopping List</h1>
-      <span class="version-pill" id="headerVersion">v12</span>
+      <span class="version-pill" id="headerVersion">v13</span>
     </div>
     <div class="header-actions">
       <button type="button" id="btnThemeToggle" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">🌙</button>
@@ -583,11 +583,7 @@
       <div class="modal-body">
         <div id="dayScheduledList" style="display:flex;flex-direction:column;gap:8px;"></div>
         <hr style="border:none;border-top:1px solid var(--border);margin:4px 0;" />
-        <div class="form-group">
-          <label for="dayMealSelect">Add a Meal to This Day</label>
-          <select id="dayMealSelect"></select>
-        </div>
-        <button type="button" id="btnAddDayMeal" class="btn">+ Schedule Meal</button>
+        <button type="button" id="btnOpenMealPicker" class="btn">+ Add Meal to This Day</button>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-close-modal="dayModal" style="margin-left:auto;">Done</button>
@@ -609,7 +605,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h3>App Updates (Manual Only)</h3>
-          <p class="settings-note">Current version: <strong id="settingsVersionText">v12</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
+          <p class="settings-note">Current version: <strong id="settingsVersionText">v13</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="btnCheckUpdates" class="btn">Check for Updates</button>
             <span id="updateCheckStatus" class="settings-note"></span>
@@ -670,6 +666,57 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-close-modal="settingsModal" style="margin-left:auto;">Close</button>
+      </div>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL 8: SELECT INGREDIENT PICKER (Category Pills + Voice Search + Floating Scroll Arrows) -->
+  <div id="ingPickerModal" class="modal-backdrop picker-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ingPickerTitle">
+      <div class="modal-header">
+        <h2 id="ingPickerTitle">Select Ingredient</h2>
+        <button type="button" class="icon-btn" data-close-modal="ingPickerModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="voice-input-wrap">
+          <input type="text" id="ingPickerSearch" placeholder="Search ingredients..." autocomplete="off" />
+          <button type="button" class="mic-btn" data-voice-target="ingPickerSearch" title="Voice search ingredients" aria-label="Voice search ingredients">🎤</button>
+        </div>
+        <div id="ingPickerCatPills" class="pill-row" style="margin-bottom:4px;"></div>
+        <div id="ingPickerList" class="picker-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="ingPickerModal" style="margin-left:auto;">Cancel</button>
+      </div>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 9: SELECT MEAL PICKER (Meal Type Pills + Voice Search + Floating Scroll Arrows) -->
+  <div id="mealPickerModal" class="modal-backdrop picker-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mealPickerTitle">
+      <div class="modal-header">
+        <h2 id="mealPickerTitle">Select Meal</h2>
+        <button type="button" class="icon-btn" data-close-modal="mealPickerModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="voice-input-wrap">
+          <input type="text" id="mealPickerSearch" placeholder="Search meals..." autocomplete="off" />
+          <button type="button" class="mic-btn" data-voice-target="mealPickerSearch" title="Voice search meals" aria-label="Voice search meals">🎤</button>
+        </div>
+        <div id="mealPickerTypePills" class="pill-row" style="margin-bottom:4px;"></div>
+        <div id="mealPickerList" class="picker-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="mealPickerModal" style="margin-left:auto;">Cancel</button>
       </div>
       <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
         <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>

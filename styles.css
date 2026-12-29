@@ -875,43 +875,167 @@ input:focus, select:focus, textarea:focus {
 .cal-cell {
   background: var(--surface-card);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  min-height: 76px;
-  padding: 5px;
+  border-radius: 10px;
+  height: 68px;
+  min-height: 68px;
+  max-height: 68px;
+  padding: 6px 4px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  transition: transform 0.1s, border-color 0.15s;
 }
+.cal-cell:hover:not(.empty) { border-color: var(--accent); }
 .cal-cell.empty { background: transparent; border-color: transparent; cursor: default; }
-.cal-cell.today { border: 2px solid var(--accent); }
-.cal-day-num { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); }
-.cal-chip {
-  font-size: 0.72rem;
+
+/* Household full-cell due-date highlights */
+.cal-cell.hh-due-overdue {
+  background: var(--urgent-bg);
+  border: 2px solid var(--urgent-border);
+}
+.cal-cell.hh-due-overdue .cal-day-num { color: var(--urgent-text); font-weight: 800; }
+
+.cal-cell.hh-due-soon {
+  background: var(--warn-bg);
+  border: 2px solid var(--warn-border);
+}
+.cal-cell.hh-due-soon .cal-day-num { color: var(--warn-text); font-weight: 800; }
+
+.cal-cell.hh-due-future {
+  background: var(--info-bg);
+  border: 2px solid #3b82f6;
+}
+.cal-cell.hh-due-future .cal-day-num { color: var(--info-text); font-weight: 800; }
+
+/* Distinct Today marker (works cleanly even on top of due-date highlights) */
+.cal-cell.today {
+  box-shadow: 0 0 0 2.5px var(--accent);
+}
+.cal-day-num {
+  font-size: 0.82rem;
   font-weight: 700;
+  color: var(--text-muted);
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+.cal-cell.today .cal-day-num {
+  background: var(--accent);
+  color: var(--accent-btn-text);
+  font-weight: 800;
+}
+
+/* Compact Count Badges inside Calendar Tiles */
+.cal-count-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  line-height: 1.25;
   background: var(--accent-soft);
   color: var(--accent);
-  padding: 2px 5px;
-  border-radius: 5px;
+}
+.cal-count-badge.all-cooked {
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+.cal-count-badge.hh-overdue {
+  background: var(--urgent-border);
+  color: #ffffff;
+}
+.cal-count-badge.hh-soon {
+  background: var(--warn-border);
+  color: #18231a;
+}
+.cal-count-badge.hh-future {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+/* Meal Type Badges (Breakfast -> Lunch -> Dinner -> Snack) */
+.badge-meal-breakfast { background: #fef3c7; color: #92400e; }
+.badge-meal-lunch { background: #dcfce7; color: #166534; }
+.badge-meal-dinner { background: #dbeafe; color: #1e40af; }
+.badge-meal-snack { background: #f3e8ff; color: #6b21a8; }
+[data-theme="dark"] .badge-meal-breakfast { background: #451a03; color: #fde68a; }
+[data-theme="dark"] .badge-meal-lunch { background: #14532d; color: #bbf7d0; }
+[data-theme="dark"] .badge-meal-dinner { background: #172554; color: #bfdbfe; }
+[data-theme="dark"] .badge-meal-snack { background: #3b0764; color: #e9d5ff; }
+
+/* Picker Modals (stacked cleanly above parent modals) */
+.modal-backdrop.picker-backdrop {
+  z-index: 350;
+}
+.ing-pick-btn {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 0.9rem;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.ing-pick-btn:hover { border-color: var(--accent); }
+.ing-pick-btn .ing-pick-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cal-chip.cooked {
-  opacity: 0.6;
-  text-decoration: line-through;
+.ing-pick-btn.placeholder { color: var(--text-muted); }
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
-.cal-chip.hh-overdue {
-  background: var(--urgent-bg);
-  color: var(--urgent-text);
+.picker-item-btn {
+  width: 100%;
+  text-align: left;
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-.cal-chip.hh-soon {
-  background: var(--warn-bg);
-  color: var(--warn-text);
+.picker-item-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
-.cal-chip.hh-future {
-  background: var(--info-bg);
-  color: var(--info-text);
+.picker-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.picker-item-title {
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+.picker-item-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
 }
 
 .month-summary-box {

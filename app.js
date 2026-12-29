@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v12';
+  const APP_VERSION = 'v13';
   const STORAGE_KEY = 'shopping_list_pwa_v1';
   const ADD_NEW_STORE_VAL = '__ADD_NEW_STORE__';
 
@@ -59,6 +59,10 @@
   let hhCalMonth = nowDate.getMonth();
   let activeDayIso = null;
   let activeHhDayIso = null;
+  let activeIngRowBtn = null;
+  let ingPickerCat = 'All';
+  let mealPickerType = 'All';
+  const MEAL_TYPE_ORDER = { Breakfast: 0, Lunch: 1, Dinner: 2, Snack: 3 };
 
   let excelImportMode = 'merge';
   let swRegistration = null;
@@ -1465,21 +1469,26 @@
     for (let d = 1; d <= daysInMonth; d++) {
       const iso = `${hhCalYear}-${String(hhCalMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const dayEvs = monthEvents.filter((ev) => ev.dateIso === iso);
-      const chips = dayEvs
-        .map((ev) => {
+      let dueCellCls = '';
+      let badgeHtml = '';
+      let tooltip = '';
+      if (dayEvs.length) {
+        let priority = 'future'; // overdue > soon > future
+        dayEvs.forEach((ev) => {
           const days = getDaysUntilDue(ev.dateIso);
-          let cls = 'hh-future';
           if (!ev.isProjected && days !== null) {
-            if (days <= 0) cls = 'hh-overdue';
-            else if (days <= ev.item.remindDaysBefore) cls = 'hh-soon';
+            if (days <= 0) priority = 'overdue';
+            else if (days <= ev.item.remindDaysBefore && priority !== 'overdue') priority = 'soon';
           }
-          return `<div class="cal-chip ${cls}" title="${escHtml(ev.item.name)} (${escHtml(ev.item.store)})">${escHtml(ev.item.name)}</div>`;
-        })
-        .join('');
+        });
+        dueCellCls = `hh-due-${priority}`;
+        badgeHtml = `<span class="cal-count-badge hh-${priority}">🔧 ${dayEvs.length}</span>`;
+        tooltip = dayEvs.map((ev) => ev.item.name).join(', ');
+      }
       cells.push(`
-        <div class="cal-cell ${iso === todayIso ? 'today' : ''}" data-hh-cal-day="${iso}">
+        <div class="cal-cell ${dueCellCls} ${iso === todayIso ? 'today' : ''}" data-hh-cal-day="${iso}" title="${escHtml(tooltip)}">
           <div class="cal-day-num">${d}</div>
-          ${chips}
+          ${badgeHtml}
         </div>
       `);
     }
@@ -1752,6 +1761,24 @@
     showToast(`Undid "${entry.mealName}" — returned ${restored} ingredient${restored === 1 ? '' : 's'} to Pantry.`);
   }
 
+  function getMealTypeForSchedule(s) {
+    const meal = state.meals.find((m) => m.id === s.mealId || m.name.toLowerCase() === (s.mealName || '').toLowerCase());
+    return (meal && meal.mealType) || s.mealType || 'Dinner';
+  }
+
+  function mealTypeBadgeHtml(mealType) {
+    const t = String(mealType || 'Dinner');
+    const cls =
+      t === 'Breakfast'
+        ? 'badge-meal-breakfast'
+        : t === 'Lunch'
+        ? 'badge-meal-lunch'
+        : t === 'Snack'
+        ? 'badge-meal-snack'
+        : 'badge-meal-dinner';
+    return `<span class="badge ${cls}">${escHtml(t)}</span>`;
+  }
+
   function renderMealCalendar() {
     const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     document.getElementById('calMonthLabel').textContent = `${monthNames[mealCalMonth]} ${mealCalYear}`;
@@ -1766,17 +1793,17 @@
     for (let d = 1; d <= daysInMonth; d++) {
       const iso = `${mealCalYear}-${String(mealCalMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const dayItems = state.schedule.filter((s) => s.date === iso);
-      const chips = dayItems
-        .map((s) => {
-          const meal = state.meals.find((m) => m.id === s.mealId || m.name.toLowerCase() === (s.mealName || '').toLowerCase());
-          const label = (meal && meal.code) || s.code || autoCode(s.mealName);
-          return `<div class="cal-chip ${s.cooked ? 'cooked' : ''}" title="${escHtml(s.mealName)}">${escHtml(label)}</div>`;
-        })
-        .join('');
+      let badgeHtml = '';
+      let tooltip = '';
+      if (dayItems.length) {
+        const allCooked = dayItems.every((s) => Boolean(s.cooked));
+        badgeHtml = `<span class="cal-count-badge ${allCooked ? 'all-cooked' : ''}">${allCooked ? '✓' : '🍽️'} ${dayItems.length}</span>`;
+        tooltip = dayItems.map((s) => `${getMealTypeForSchedule(s)}: ${s.mealName}`).join(' • ');
+      }
       cells.push(`
-        <div class="cal-cell ${iso === todayIso ? 'today' : ''}" data-cal-day="${iso}">
+        <div class="cal-cell ${iso === todayIso ? 'today' : ''}" data-cal-day="${iso}" title="${escHtml(tooltip)}">
           <div class="cal-day-num">${d}</div>
-          ${chips}
+          ${badgeHtml}
         </div>
       `);
     }
@@ -1787,19 +1814,31 @@
     activeDayIso = iso;
     document.getElementById('dayModalTitle').textContent = `Meals for ${iso}`;
     const listEl = document.getElementById('dayScheduledList');
-    const items = state.schedule.filter((s) => s.date === iso);
+    const items = state.schedule
+      .filter((s) => s.date === iso)
+      .slice()
+      .sort((a, b) => {
+        const oa = MEAL_TYPE_ORDER[getMealTypeForSchedule(a)] ?? 9;
+        const ob = MEAL_TYPE_ORDER[getMealTypeForSchedule(b)] ?? 9;
+        if (oa !== ob) return oa - ob;
+        return (a.mealName || '').localeCompare(b.mealName || '');
+      });
 
     if (!items.length) {
       listEl.innerHTML = `<div class="settings-note">No meals scheduled for this day yet.</div>`;
     } else {
       listEl.innerHTML = items
-        .map(
-          (s) => `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;background:var(--surface-alt);border-radius:8px;">
-            <div>
-              <strong>${escHtml(s.mealName)}</strong>
-              <span class="badge badge-ok">${escHtml(s.code || autoCode(s.mealName))}</span>
-              ${s.cooked ? `<span class="badge badge-neutral">Cooked</span>` : ''}
+        .map((s) => {
+          const mType = getMealTypeForSchedule(s);
+          return `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;background:var(--surface-alt);border-radius:10px;flex-wrap:wrap;">
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                ${mealTypeBadgeHtml(mType)}
+                <strong>${escHtml(s.mealName)}</strong>
+                <span class="badge badge-ok">${escHtml(s.code || autoCode(s.mealName))}</span>
+                ${s.cooked ? `<span class="badge badge-neutral">Cooked</span>` : ''}
+              </div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               ${!s.cooked
@@ -1807,25 +1846,144 @@
                 : `<button type="button" class="btn btn-secondary btn-sm" data-sched-undo="${escHtml(s.id)}">↩️ Undo Cook</button>`}
               <button type="button" class="btn btn-danger btn-sm" data-sched-del="${escHtml(s.id)}" aria-label="Remove meal">✕</button>
             </div>
-          </div>
-        `
-        )
-        .join('');
-    }
-
-    const sel = document.getElementById('dayMealSelect');
-    if (!state.meals.length) {
-      sel.innerHTML = `<option value="">(Create a meal on the Meals List first)</option>`;
-    } else {
-      sel.innerHTML = state.meals
-        .slice()
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.name)} (${escHtml(m.code || autoCode(m.name))})</option>`)
+          </div>`;
+        })
         .join('');
     }
 
     document.getElementById('dayModal').classList.remove('hidden');
     refreshAllOpenModalFabs();
+  }
+
+  // ---------- Select Meal Picker (Meal Calendar) ----------
+  function openMealPickerModal() {
+    if (!state.meals.length) {
+      showToast('Create a meal on the Meals List first.');
+      return;
+    }
+    mealPickerType = 'All';
+    const searchEl = document.getElementById('mealPickerSearch');
+    searchEl.value = '';
+    delete cursorMap[searchEl.id];
+    renderMealPicker();
+    document.getElementById('mealPickerModal').classList.remove('hidden');
+    refreshAllOpenModalFabs();
+  }
+
+  function renderMealPicker() {
+    const q = document.getElementById('mealPickerSearch').value.trim().toLowerCase();
+    const types = ['All', 'Breakfast', 'Lunch', 'Dinner', 'Snack'];
+    const counts = { All: state.meals.length };
+    types.slice(1).forEach((t) => {
+      counts[t] = state.meals.filter((m) => (m.mealType || 'Dinner') === t).length;
+    });
+
+    document.getElementById('mealPickerTypePills').innerHTML = types
+      .filter((t) => t === 'All' || counts[t] > 0)
+      .map(
+        (t) =>
+          `<button type="button" class="pill ${mealPickerType === t ? 'active' : ''}" data-meal-picker-type="${escHtml(t)}">${escHtml(t)} (${counts[t] || 0})</button>`
+      )
+      .join('');
+
+    const matches = state.meals
+      .filter((m) => {
+        if (mealPickerType !== 'All' && (m.mealType || 'Dinner') !== mealPickerType) return false;
+        if (q && !`${m.name} ${m.code} ${m.mealType} ${m.notes}`.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const oa = MEAL_TYPE_ORDER[a.mealType || 'Dinner'] ?? 9;
+        const ob = MEAL_TYPE_ORDER[b.mealType || 'Dinner'] ?? 9;
+        if (oa !== ob) return oa - ob;
+        return a.name.localeCompare(b.name);
+      });
+
+    const listEl = document.getElementById('mealPickerList');
+    if (!matches.length) {
+      listEl.innerHTML = `<div class="settings-note" style="padding:12px 0;">No matching meals found.</div>`;
+    } else {
+      listEl.innerHTML = matches
+        .map(
+          (m) => `
+          <button type="button" class="picker-item-btn" data-pick-meal-id="${escHtml(m.id)}">
+            <div class="picker-item-main">
+              <span class="picker-item-title">${escHtml(m.name)}</span>
+              <span class="picker-item-sub">${m.ingredients.length} ingredient${m.ingredients.length === 1 ? '' : 's'}${m.notes ? ' • ' + escHtml(m.notes) : ''}</span>
+            </div>
+            <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
+              ${mealTypeBadgeHtml(m.mealType || 'Dinner')}
+              <span class="badge badge-ok">${escHtml(m.code || autoCode(m.name))}</span>
+            </div>
+          </button>`
+        )
+        .join('');
+    }
+    refreshModalScrollFabs(document.getElementById('mealPickerModal'));
+  }
+
+  // ---------- Select Ingredient Picker (Create / Edit Meal) ----------
+  function formatIngPickButtonText(ingName) {
+    if (!ingName) return '-- Select Ingredient --';
+    const inv = state.inventory.find((i) => i.name.toLowerCase() === ingName.toLowerCase());
+    if (inv && inv.unit) return `${ingName} (${inv.unit})`;
+    return ingName;
+  }
+
+  function openIngPickerModal(targetBtn) {
+    activeIngRowBtn = targetBtn;
+    ingPickerCat = 'All';
+    const searchEl = document.getElementById('ingPickerSearch');
+    searchEl.value = '';
+    delete cursorMap[searchEl.id];
+    renderIngPicker();
+    document.getElementById('ingPickerModal').classList.remove('hidden');
+    refreshAllOpenModalFabs();
+  }
+
+  function renderIngPicker() {
+    const q = document.getElementById('ingPickerSearch').value.trim().toLowerCase();
+    const catsPresent = getAllPantryCategories();
+    const counts = { All: state.inventory.length };
+    catsPresent.forEach((c) => {
+      counts[c] = state.inventory.filter((i) => (i.category || 'Other') === c).length;
+    });
+    const orderedCats = ['All', ...catsPresent.filter((c) => counts[c] > 0)];
+    if (!orderedCats.includes(ingPickerCat)) ingPickerCat = 'All';
+
+    document.getElementById('ingPickerCatPills').innerHTML = orderedCats
+      .map(
+        (c) =>
+          `<button type="button" class="pill ${ingPickerCat === c ? 'active' : ''}" data-ing-picker-cat="${escHtml(c)}">${escHtml(c)} (${counts[c] || 0})</button>`
+      )
+      .join('');
+
+    const matches = state.inventory
+      .filter((i) => {
+        if (ingPickerCat !== 'All' && (i.category || 'Other') !== ingPickerCat) return false;
+        if (q && !`${i.name} ${i.category} ${i.store} ${i.notes}`.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const listEl = document.getElementById('ingPickerList');
+    if (!matches.length) {
+      listEl.innerHTML = `<div class="settings-note" style="padding:12px 0;">No pantry ingredients match. Add food items on the Pantry tab first.</div>`;
+    } else {
+      listEl.innerHTML = matches
+        .map(
+          (i) => `
+          <button type="button" class="picker-item-btn" data-pick-ing-name="${escHtml(i.name)}">
+            <div class="picker-item-main">
+              <span class="picker-item-title">${escHtml(i.name)}</span>
+              <span class="picker-item-sub">${escHtml(i.category || 'Other')} • 🏪 ${escHtml(i.store || 'Other')} • Have ${fmtNum(i.currentServings)} ${escHtml(i.unit || 'servings')}</span>
+            </div>
+            <span class="badge badge-neutral">${escHtml(i.unit || 'servings')}</span>
+          </button>`
+        )
+        .join('');
+    }
+    refreshModalScrollFabs(document.getElementById('ingPickerModal'));
   }
 
   // ---------- Inline Custom Store UI Helpers ----------
@@ -1992,25 +2150,18 @@
     const list = document.getElementById('mealIngredientsList');
     const row = document.createElement('div');
     row.className = 'ing-row';
-    const invOptions = state.inventory
-      .slice()
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((i) => `<option value="${escHtml(i.name)}" ${i.name.toLowerCase() === ingName.toLowerCase() ? 'selected' : ''}>${escHtml(i.name)}</option>`)
-      .join('');
-    const customOption =
-      ingName && !state.inventory.some((i) => i.name.toLowerCase() === ingName.toLowerCase())
-        ? `<option value="${escHtml(ingName)}" selected>${escHtml(ingName)}</option>`
-        : '';
+    const labelText = formatIngPickButtonText(ingName);
 
     row.innerHTML = `
-      <select class="ing-select">
-        <option value="">-- Select Ingredient --</option>
-        ${customOption}
-        ${invOptions}
-      </select>
+      <button type="button" class="ing-pick-btn ${ingName ? '' : 'placeholder'}" data-ing-name="${escHtml(ingName)}">
+        <span class="ing-pick-label">${escHtml(labelText)}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
       <input type="number" class="ing-qty" step="0.25" min="0.25" value="${fmtNum(servingsUsed)}" />
       <button type="button" class="btn btn-danger btn-sm ing-remove" aria-label="Remove ingredient">✕</button>
     `;
+    const pickBtn = row.querySelector('.ing-pick-btn');
+    pickBtn.addEventListener('click', () => openIngPickerModal(pickBtn));
     row.querySelector('.ing-remove').addEventListener('click', () => {
       row.remove();
       refreshAllOpenModalFabs();
@@ -3035,7 +3186,7 @@
       if (!name) return;
       const ingredients = Array.from(document.querySelectorAll('#mealIngredientsList .ing-row'))
         .map((row) => ({
-          ingredientName: row.querySelector('.ing-select').value.trim(),
+          ingredientName: (row.querySelector('.ing-pick-btn')?.dataset.ingName || '').trim(),
           servingsUsed: Math.max(0.25, toNum(row.querySelector('.ing-qty').value, 1))
         }))
         .filter((ing) => ing.ingredientName);
@@ -3097,22 +3248,55 @@
       const cell = e.target.closest('[data-cal-day]');
       if (cell) openDayModal(cell.dataset.calDay);
     });
-    document.getElementById('btnAddDayMeal').addEventListener('click', () => {
-      const mealId = document.getElementById('dayMealSelect').value;
-      if (!mealId || !activeDayIso) return;
-      const meal = state.meals.find((m) => m.id === mealId);
+    document.getElementById('btnOpenMealPicker').addEventListener('click', openMealPickerModal);
+
+    // Select Meal Picker events
+    document.getElementById('mealPickerSearch').addEventListener('input', renderMealPicker);
+    document.getElementById('mealPickerTypePills').addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-meal-picker-type]');
+      if (!pill) return;
+      mealPickerType = pill.dataset.mealPickerType;
+      renderMealPicker();
+    });
+    document.getElementById('mealPickerList').addEventListener('click', (e) => {
+      const itemBtn = e.target.closest('[data-pick-meal-id]');
+      if (!itemBtn || !activeDayIso) return;
+      const meal = state.meals.find((m) => m.id === itemBtn.dataset.pickMealId);
       if (!meal) return;
       state.schedule.push({
         id: uid('sch'),
         date: activeDayIso,
         mealId: meal.id,
         mealName: meal.name,
+        mealType: meal.mealType || 'Dinner',
         code: meal.code || autoCode(meal.name),
         cooked: false
       });
       saveState();
+      document.getElementById('mealPickerModal').classList.add('hidden');
       renderMealCalendar();
       openDayModal(activeDayIso);
+      showToast(`Scheduled "${meal.name}" for ${activeDayIso}.`);
+    });
+
+    // Select Ingredient Picker events
+    document.getElementById('ingPickerSearch').addEventListener('input', renderIngPicker);
+    document.getElementById('ingPickerCatPills').addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-ing-picker-cat]');
+      if (!pill) return;
+      ingPickerCat = pill.dataset.ingPickerCat;
+      renderIngPicker();
+    });
+    document.getElementById('ingPickerList').addEventListener('click', (e) => {
+      const itemBtn = e.target.closest('[data-pick-ing-name]');
+      if (!itemBtn || !activeIngRowBtn) return;
+      const pickedName = itemBtn.dataset.pickIngName;
+      activeIngRowBtn.dataset.ingName = pickedName;
+      activeIngRowBtn.classList.remove('placeholder');
+      const lbl = activeIngRowBtn.querySelector('.ing-pick-label');
+      if (lbl) lbl.textContent = formatIngPickButtonText(pickedName);
+      document.getElementById('ingPickerModal').classList.add('hidden');
+      activeIngRowBtn = null;
     });
     document.getElementById('dayScheduledList').addEventListener('click', (e) => {
       const cookBtn = e.target.closest('[data-sched-cook]');
