@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#166534" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Shopping List v16</title>
+  <title>Shopping List v17</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -29,7 +29,7 @@
   <header class="app-header">
     <div class="brand">
       <h1>Shopping List</h1>
-      <span class="version-pill" id="headerVersion">v16</span>
+      <span class="version-pill" id="headerVersion">v17</span>
     </div>
     <div class="header-actions">
       <button type="button" id="btnThemeToggle" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">🌙</button>
@@ -41,7 +41,7 @@
   <div id="reminderBanner" class="reminder-banner hidden" role="status" aria-live="polite">
     <span id="reminderBannerText" class="reminder-banner-text"></span>
     <div class="reminder-banner-actions">
-      <button type="button" id="btnViewReminders" class="btn-warn-solid">View</button>
+      <button type="button" id="btnViewReminders" class="btn-warn-solid">Details</button>
       <button type="button" id="btnDismissReminder" class="btn-warn-ghost">Dismiss</button>
     </div>
   </div>
@@ -87,6 +87,7 @@
             <option value="warn">Warning</option>
             <option value="urgent">Urgent Only</option>
             <option value="ok">In Stock</option>
+            <option value="as_needed">As Needed</option>
           </select>
         </div>
       </div>
@@ -270,39 +271,59 @@
               </div>
             </div>
           </div>
-          <div class="form-grid-2">
-            <div class="form-group">
-              <label for="foodServingsPerPkg">Servings per Package (Restock Amt)</label>
-              <div class="qty-stepper form-qty-stepper" aria-label="Servings per Package">
-                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0.25" aria-label="Decrease Servings per Package">−</button>
-                <input type="number" id="foodServingsPerPkg" step="any" min="0.25" value="1" required />
-                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0.25" aria-label="Increase Servings per Package">+</button>
-              </div>
+          <div class="toggle-box">
+            <div class="mode-toggle-grid" role="radiogroup" aria-label="Stock tracking mode">
+              <label class="mode-option active" id="foodModeTrackLabel">
+                <input type="radio" name="foodTrackMode" id="foodModeTrack" value="track" checked />
+                <div>
+                  <div class="mode-option-title">Track Stock &amp; Alerts</div>
+                  <div class="mode-option-sub">Counts servings &amp; auto-adds when low</div>
+                </div>
+              </label>
+              <label class="mode-option" id="foodModeAsNeededLabel">
+                <input type="radio" name="foodTrackMode" id="foodModeAsNeeded" value="as_needed" />
+                <div>
+                  <div class="mode-option-title">As Needed (No Alerts)</div>
+                  <div class="mode-option-sub">Occasional use; never auto-adds to list</div>
+                </div>
+              </label>
             </div>
-            <div class="form-group">
-              <label for="foodCurrent">Current Servings</label>
-              <div class="qty-stepper form-qty-stepper" aria-label="Current Servings">
-                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Current Servings">−</button>
-                <input type="number" id="foodCurrent" step="any" min="0" value="1" required />
-                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Current Servings">+</button>
+            <div id="foodStockFields" style="display:flex;flex-direction:column;gap:10px;">
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="foodServingsPerPkg">Servings per Package (Restock Amt)</label>
+                  <div class="qty-stepper form-qty-stepper" aria-label="Servings per Package">
+                    <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0.25" aria-label="Decrease Servings per Package">−</button>
+                    <input type="number" id="foodServingsPerPkg" step="any" min="0.25" value="1" required />
+                    <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0.25" aria-label="Increase Servings per Package">+</button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="foodCurrent">Current Servings</label>
+                  <div class="qty-stepper form-qty-stepper" aria-label="Current Servings">
+                    <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Current Servings">−</button>
+                    <input type="number" id="foodCurrent" step="any" min="0" value="1" required />
+                    <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Current Servings">+</button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-          <div class="form-grid-2">
-            <div class="form-group">
-              <label for="foodWarn">Warn Threshold (Yellow)</label>
-              <div class="qty-stepper form-qty-stepper" aria-label="Warn Threshold">
-                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Warn Threshold">−</button>
-                <input type="number" id="foodWarn" step="any" min="0" value="1" required />
-                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Warn Threshold">+</button>
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="foodUrgent">Urgent Threshold (Red)</label>
-              <div class="qty-stepper form-qty-stepper" aria-label="Urgent Threshold">
-                <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Urgent Threshold">−</button>
-                <input type="number" id="foodUrgent" step="any" min="0" value="0" required />
-                <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Urgent Threshold">+</button>
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="foodWarn">Warn Threshold (Yellow)</label>
+                  <div class="qty-stepper form-qty-stepper" aria-label="Warn Threshold">
+                    <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Warn Threshold">−</button>
+                    <input type="number" id="foodWarn" step="any" min="0" value="1" required />
+                    <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Warn Threshold">+</button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="foodUrgent">Urgent Threshold (Red)</label>
+                  <div class="qty-stepper form-qty-stepper" aria-label="Urgent Threshold">
+                    <button type="button" class="qty-step-btn" data-form-step="dec" data-step-min="0" aria-label="Decrease Urgent Threshold">−</button>
+                    <input type="number" id="foodUrgent" step="any" min="0" value="0" required />
+                    <button type="button" class="qty-step-btn" data-form-step="inc" data-step-min="0" aria-label="Increase Urgent Threshold">+</button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -688,7 +709,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h3>App Updates (Manual Only)</h3>
-          <p class="settings-note">Current version: <strong id="settingsVersionText">v16</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
+          <p class="settings-note">Current version: <strong id="settingsVersionText">v17</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="btnCheckUpdates" class="btn">Check for Updates</button>
             <span id="updateCheckStatus" class="settings-note"></span>
@@ -906,6 +927,26 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-close-modal="compPickerModal" style="margin-left:auto;">Cancel</button>
+      </div>
+      <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>
+        <button type="button" class="modal-scroll-btn" data-modal-scroll="down" title="Scroll down" aria-label="Scroll popup down">▼</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 12: READ-ONLY HOUSEHOLD DUE SOON DETAILS -->
+  <div id="dueSoonModal" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dueSoonModalTitle">
+      <div class="modal-header">
+        <h2 id="dueSoonModalTitle">🔔 Household Due Soon</h2>
+        <button type="button" class="icon-btn" data-close-modal="dueSoonModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="dueSoonList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="dueSoonModal" style="margin-left:auto;">Close</button>
       </div>
       <div class="modal-scroll-fabs hidden" aria-label="Scroll popup">
         <button type="button" class="modal-scroll-btn" data-modal-scroll="up" title="Scroll up" aria-label="Scroll popup up">▲</button>

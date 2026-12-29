@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v16';
+  const APP_VERSION = 'v17';
   const STORAGE_KEY = 'shopping_list_pwa_v1';
   const ADD_NEW_STORE_VAL = '__ADD_NEW_STORE__';
   const ADD_NEW_CAT_VAL = '__ADD_NEW_CAT__';
@@ -180,6 +180,7 @@
   }
 
   function normalizeInvItem(item) {
+    const trackStock = item.trackStock !== undefined ? Boolean(item.trackStock) : true;
     return {
       id: item.id || uid('inv'),
       name: String(item.name || item.item || '').trim(),
@@ -187,6 +188,7 @@
       store: String(item.store || 'Other').trim() || 'Other',
       packageSize: String(item.packageSize || '').trim(),
       unit: String(item.unit || 'servings').trim() || 'servings',
+      trackStock,
       servingsPerPackage: Math.max(0.25, toNum(item.servingsPerPackage ?? item.restockAmount, 1)),
       currentServings: Math.max(0, toNum(item.currentServings, 0)),
       warnThreshold: Math.max(0, toNum(item.warnThreshold, 1)),
@@ -668,6 +670,7 @@
 
   // ---------- Status & Store/Category Helpers ----------
   function getItemStatus(item) {
+    if (item.trackStock === false) return 'as_needed';
     if (item.currentServings <= item.urgentThreshold) return 'urgent';
     if (item.currentServings <= item.warnThreshold) return 'warn';
     return 'ok';
@@ -1048,6 +1051,45 @@
     const extraCount = dueItems.length > 3 ? ` +${dueItems.length - 3} more` : '';
     document.getElementById('reminderBannerText').textContent = `🔔 Household Due Soon: ${summary}${extraCount}`;
     banner.classList.remove('hidden');
+  }
+
+  function openDueSoonModal() {
+    const dueItems = state.household
+      .map((h) => ({ h, info: getHouseholdStatusInfo(h) }))
+      .filter(({ info }) => info.dueState === 'overdue' || info.dueState === 'soon')
+      .sort((a, b) => (a.info.daysUntil ?? 999) - (b.info.daysUntil ?? 999) || a.h.name.localeCompare(b.h.name));
+
+    const listEl = document.getElementById('dueSoonList');
+    if (!dueItems.length) {
+      listEl.innerHTML = `<div class="settings-note">No household items are currently overdue or due soon.</div>`;
+    } else {
+      listEl.innerHTML = dueItems
+        .map(({ h, info }) => {
+          const isOverdue = info.dueState === 'overdue';
+          const badgeCls = isOverdue ? 'badge-urgent' : 'badge-warn';
+          const stockPart = h.trackStock
+            ? `<span>• Stock: <strong>${fmtNum(h.currentQty)} ${escHtml(h.unit || 'items')}</strong></span>`
+            : `<span>• As Needed</span>`;
+          return `
+            <div class="due-soon-card ${isOverdue ? 'overdue' : 'soon'}">
+              <div class="due-soon-top">
+                <strong>${escHtml(h.name)}</strong>
+                <span class="badge ${badgeCls}">${escHtml(formatDuePhrase(info.daysUntil))}</span>
+              </div>
+              <div class="due-soon-meta">
+                <span>🏷️ <strong>${escHtml(h.category || 'Filters')}</strong></span>
+                <span>• 📅 ${escHtml(h.nextDueDate)}</span>
+                <span>• 🏪 ${escHtml(h.store || 'Amazon')}</span>
+                ${stockPart}
+              </div>
+              ${h.modelSize ? `<div class="due-soon-meta"><span>${escHtml(h.modelSize)}</span></div>` : ''}
+            </div>
+          `;
+        })
+        .join('');
+    }
+    document.getElementById('dueSoonModal').classList.remove('hidden');
+    refreshAllOpenModalFabs();
   }
 
   // ---------- Remembered Extra Items Helper ----------
@@ -1449,6 +1491,7 @@
         if (statusF === 'warn' && st !== 'warn') return false;
         if (statusF === 'urgent' && st !== 'urgent') return false;
         if (statusF === 'ok' && st !== 'ok') return false;
+        if (statusF === 'as_needed' && st !== 'as_needed') return false;
         return true;
       })
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -1462,15 +1505,33 @@
     container.innerHTML = list
       .map((item) => {
         const status = getItemStatus(item);
+        const isTracked = item.trackStock !== false;
+        const cardCls = status === 'as_needed' ? 'status-as-needed' : `status-${status}`;
         const badgeHtml =
-          status === 'urgent'
+          status === 'as_needed'
+            ? `<span class="badge badge-neutral">As Needed</span>`
+            : status === 'urgent'
             ? `<span class="badge badge-urgent">Urgent</span>`
             : status === 'warn'
             ? `<span class="badge badge-warn">Warning</span>`
             : `<span class="badge badge-ok">In Stock</span>`;
         const unit = item.unit || 'servings';
+        const stockMetaHtml = isTracked
+          ? `<div class="card-meta">
+              <span>Restock: +${fmtNum(item.servingsPerPackage)} ${escHtml(unit)}/pkg</span>
+              <span>• Warn ≤ ${fmtNum(item.warnThreshold)}</span>
+              <span>• Urgent ≤ ${fmtNum(item.urgentThreshold)}</span>
+            </div>`
+          : `<div class="card-meta"><span>Occasional use • No low-stock alerts</span></div>`;
+        const stepperHtml = isTracked
+          ? `<div class="stepper">
+               <button type="button" class="step-btn" data-inv-dec="${escHtml(item.id)}" aria-label="Decrease">−</button>
+               <span class="step-val">${fmtNum(item.currentServings)} ${escHtml(unit)}</span>
+               <button type="button" class="step-btn" data-inv-inc="${escHtml(item.id)}" aria-label="Increase">+</button>
+             </div>`
+          : `<span></span>`;
         return `
-          <div class="card status-${status}">
+          <div class="card ${cardCls}">
             <div class="card-header">
               <div class="card-title">${escHtml(item.name)}</div>
               ${badgeHtml}
@@ -1480,18 +1541,10 @@
               <span>• ${escHtml(item.category)}</span>
               ${item.packageSize ? `<span>• ${escHtml(item.packageSize)}</span>` : ''}
             </div>
-            <div class="card-meta">
-              <span>Restock: +${fmtNum(item.servingsPerPackage)} ${escHtml(unit)}/pkg</span>
-              <span>• Warn ≤ ${fmtNum(item.warnThreshold)}</span>
-              <span>• Urgent ≤ ${fmtNum(item.urgentThreshold)}</span>
-            </div>
+            ${stockMetaHtml}
             ${item.notes ? `<div class="card-meta">📝 ${escHtml(item.notes)}</div>` : ''}
             <div class="card-footer">
-              <div class="stepper">
-                <button type="button" class="step-btn" data-inv-dec="${escHtml(item.id)}" aria-label="Decrease">−</button>
-                <span class="step-val">${fmtNum(item.currentServings)} ${escHtml(unit)}</span>
-                <button type="button" class="step-btn" data-inv-inc="${escHtml(item.id)}" aria-label="Increase">+</button>
-              </div>
+              ${stepperHtml}
               <button type="button" class="btn btn-secondary btn-sm" data-inv-edit="${escHtml(item.id)}">Edit</button>
             </div>
           </div>
@@ -1552,7 +1605,9 @@
           if (info.stockState === 'urgent') badges.push(`<span class="badge badge-urgent">Urgent</span>`);
           else if (info.stockState === 'warn') badges.push(`<span class="badge badge-warn">Warning</span>`);
         }
-        if (!badges.length) badges.push(`<span class="badge badge-ok">In Stock</span>`);
+        if (!badges.length) {
+          badges.push(h.trackStock ? `<span class="badge badge-ok">In Stock</span>` : `<span class="badge badge-neutral">As Needed</span>`);
+        }
 
         const unit = h.unit || 'items';
         const schedLine = h.hasSchedule && h.nextDueDate
@@ -1984,7 +2039,7 @@
     if (meal) {
       getEffectiveIngredientsForMeal(meal).forEach((ing) => {
         const inv = state.inventory.find((i) => i.name.toLowerCase() === ing.ingredientName.toLowerCase());
-        if (inv) {
+        if (inv && inv.trackStock !== false) {
           inv.currentServings = Math.round((inv.currentServings + ing.servingsUsed) * 100) / 100;
           restored++;
         }
@@ -1997,7 +2052,7 @@
     const deductions = [];
     ingList.forEach((ing) => {
       const inv = state.inventory.find((i) => i.name.toLowerCase() === ing.ingredientName.toLowerCase());
-      if (inv) {
+      if (inv && inv.trackStock !== false) {
         const before = inv.currentServings;
         const after = Math.max(0, Math.round((before - ing.servingsUsed) * 100) / 100);
         const actualDeducted = Math.round((before - after) * 100) / 100;
@@ -2370,7 +2425,7 @@
           <button type="button" class="picker-item-btn ${isCurrent ? 'selected' : ''}" data-pick-ing-name="${escHtml(i.name)}">
             <div class="picker-item-main">
               <span class="picker-item-title">${escHtml(i.name)}</span>
-              <span class="picker-item-sub">${escHtml(i.category || 'Other')} • 🏪 ${escHtml(i.store || 'Other')} • Have ${fmtNum(i.currentServings)} ${escHtml(i.unit || 'servings')}</span>
+              <span class="picker-item-sub">${escHtml(i.category || 'Other')} • 🏪 ${escHtml(i.store || 'Other')} • ${i.trackStock === false ? 'As Needed' : `Have ${fmtNum(i.currentServings)} ${escHtml(i.unit || 'servings')}`}</span>
             </div>
             <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
               ${isCurrent ? `<span class="badge badge-ok">Current</span>` : ''}
@@ -2510,6 +2565,9 @@
     prevCatValue.food = catSel.value;
     document.getElementById('foodPkgSize').value = item ? item.packageSize : '';
     document.getElementById('foodUnit').value = item ? item.unit || 'servings' : 'servings';
+    const trackStock = item ? item.trackStock !== false : true;
+    document.getElementById('foodModeTrack').checked = trackStock;
+    document.getElementById('foodModeAsNeeded').checked = !trackStock;
     document.getElementById('foodServingsPerPkg').value = item ? item.servingsPerPackage : 1;
     document.getElementById('foodCurrent').value = item ? item.currentServings : 1;
     document.getElementById('foodWarn').value = item ? item.warnThreshold : 1;
@@ -2518,6 +2576,18 @@
     document.getElementById('btnDeleteFood').classList.toggle('hidden', !item);
     ['foodName', 'foodPkgSize', 'foodUnit', 'foodNotes'].forEach((id) => delete cursorMap[id]);
     document.getElementById('foodModal').classList.remove('hidden');
+    syncFoodModalTrackMode();
+  }
+
+  function syncFoodModalTrackMode() {
+    const isTracked = document.getElementById('foodModeTrack').checked;
+    document.getElementById('foodModeTrackLabel').classList.toggle('active', isTracked);
+    document.getElementById('foodModeAsNeededLabel').classList.toggle('active', !isTracked);
+    document.getElementById('foodStockFields').classList.toggle('hidden', !isTracked);
+    ['foodServingsPerPkg', 'foodCurrent', 'foodWarn', 'foodUrgent'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.required = isTracked;
+    });
     refreshAllOpenModalFabs();
   }
 
@@ -2901,12 +2971,14 @@
             const name = String(r['Item'] || r['ITEM'] || '').trim();
             if (!name) return;
             const unitVal = String(r['Unit'] || r['UNIT'] || '').trim();
+            const trackStr = String(r['Track Stock'] ?? 'Yes').trim().toLowerCase();
             const incoming = normalizeInvItem({
               name,
               category: r['Category'] || '',
               store: r['Store'] || 'Other',
               packageSize: r['Package Size'] || '',
               unit: unitVal || 'servings',
+              trackStock: !(trackStr === 'no' || trackStr === 'false' || trackStr === '0'),
               servingsPerPackage: r['Servings per Package'],
               currentServings: r['Current Servings'],
               warnThreshold: r['Warn Threshold'],
@@ -3081,6 +3153,7 @@
       Store: i.store,
       'Package Size': i.packageSize,
       Unit: i.unit || 'servings',
+      'Track Stock': i.trackStock === false ? 'No' : 'Yes',
       'Servings per Package': i.servingsPerPackage,
       'Current Servings': i.currentServings,
       'Warn Threshold': i.warnThreshold,
@@ -3485,13 +3558,9 @@
       }
     });
 
-    // Startup Reminder Banner
+    // Startup Reminder Banner ("Details" opens read-only Due Soon popup)
     document.getElementById('btnViewReminders').addEventListener('click', () => {
-      switchTab('household');
-      switchHouseholdView('items');
-      document.getElementById('hhStatusFilter').value = 'scheduled';
-      renderHouseholdItems();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      openDueSoonModal();
     });
     document.getElementById('btnDismissReminder').addEventListener('click', () => {
       reminderDismissed = true;
@@ -3729,6 +3798,8 @@
       document.getElementById(id).addEventListener('change', renderInventory);
     });
     document.getElementById('btnAddFood').addEventListener('click', () => openFoodModal(null));
+    document.getElementById('foodModeTrack').addEventListener('change', syncFoodModalTrackMode);
+    document.getElementById('foodModeAsNeeded').addEventListener('change', syncFoodModalTrackMode);
 
     document.getElementById('inventoryContainer').addEventListener('click', (e) => {
       const inc = e.target.closest('[data-inv-inc]');
@@ -3773,6 +3844,7 @@
         return;
       }
       const id = document.getElementById('foodId').value;
+      const trackStock = document.getElementById('foodModeTrack').checked;
       const data = normalizeInvItem({
         id: id || uid('inv'),
         name: document.getElementById('foodName').value.trim(),
@@ -3780,12 +3852,17 @@
         category: document.getElementById('foodCategory').value,
         packageSize: document.getElementById('foodPkgSize').value.trim(),
         unit: document.getElementById('foodUnit').value.trim() || 'servings',
+        trackStock,
         servingsPerPackage: document.getElementById('foodServingsPerPkg').value,
         currentServings: document.getElementById('foodCurrent').value,
         warnThreshold: document.getElementById('foodWarn').value,
         urgentThreshold: document.getElementById('foodUrgent').value,
         notes: document.getElementById('foodNotes').value.trim()
       });
+      if (!trackStock && id) {
+        delete shopChecked[`inv:${id}`];
+        delete shopPkgCounts[`inv:${id}`];
+      }
       if (!data.name) return;
       if (id) {
         const idx = state.inventory.findIndex((i) => i.id === id);
