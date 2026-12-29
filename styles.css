@@ -1657,3 +1657,25 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 520px) {
   .mode-toggle-grid { grid-template-columns: 1fr; }
 }
+
+/* v18: Store-Filtered Pantry & Household Pick Lists in Add Extra Modal */
+.extra-pick-search {
+  margin-top: -2px;
+}
+.shop-manual-remove {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  font-size: 0.84rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.shop-manual-remove:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}

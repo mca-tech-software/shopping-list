@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v17';
+  const APP_VERSION = 'v18';
   const STORAGE_KEY = 'shopping_list_pwa_v1';
   const ADD_NEW_STORE_VAL = '__ADD_NEW_STORE__';
   const ADD_NEW_CAT_VAL = '__ADD_NEW_CAT__';
@@ -52,6 +52,8 @@
   let shopChecked = state.shopChecked || {};
   let shopPkgCounts = state.shopPkgCounts || {};
   let extraHistorySel = {};
+  let extraInvSel = {};
+  let extraHhSel = {};
   let reminderDismissed = false;
   let hhDueDateManuallyEdited = false;
 
@@ -102,7 +104,8 @@
       extraHistory: [],
       cookHistory: [],
       shopChecked: {},
-      shopPkgCounts: {}
+      shopPkgCounts: {},
+      manualShopItems: {}
     };
   }
 
@@ -150,7 +153,8 @@
         extraHistory,
         cookHistory: Array.isArray(parsed.cookHistory) ? parsed.cookHistory.slice(-25) : [],
         shopChecked: parsed.shopChecked && typeof parsed.shopChecked === 'object' ? { ...parsed.shopChecked } : {},
-        shopPkgCounts: parsed.shopPkgCounts && typeof parsed.shopPkgCounts === 'object' ? { ...parsed.shopPkgCounts } : {}
+        shopPkgCounts: parsed.shopPkgCounts && typeof parsed.shopPkgCounts === 'object' ? { ...parsed.shopPkgCounts } : {},
+        manualShopItems: parsed.manualShopItems && typeof parsed.manualShopItems === 'object' ? { ...parsed.manualShopItems } : {}
       };
     } catch (e) {
       console.error('Failed to load state:', e);
@@ -1109,16 +1113,138 @@
   }
 
   function renderExtraHistoryForStore(store) {
+    const storeLower = String(store || '').toLowerCase();
+    const q = (document.getElementById('extraStoreSearch')?.value || '').trim().toLowerCase();
+
+    const activeKeys = new Set(getShoppingEntries().map((e) => e.key));
+
+    const allStorePantry = state.inventory
+      .filter((i) => String(i.store || '').toLowerCase() === storeLower)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const allStoreHh = state.household
+      .filter((h) => String(h.store || '').toLowerCase() === storeLower)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const allStoreHist = state.extraHistory
+      .filter((h) => String(h.store || '').toLowerCase() === storeLower)
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const searchWrap = document.getElementById('extraStoreSearchWrap');
+    const hasAnyPickable = allStorePantry.length > 0 || allStoreHh.length > 0 || allStoreHist.length > 0;
+    if (searchWrap) searchWrap.classList.toggle('hidden', !hasAnyPickable);
+
+    // 1. Pantry Pick List (shown only if store has Pantry items)
+    const pantryBox = document.getElementById('extraPantryBox');
+    const pantryListEl = document.getElementById('extraPantryList');
+    const pantryTitleEl = document.getElementById('extraPantryTitle');
+    const pantryCountEl = document.getElementById('extraPantrySelectedCount');
+    if (!allStorePantry.length) {
+      pantryBox.classList.add('hidden');
+      pantryListEl.innerHTML = '';
+    } else {
+      pantryBox.classList.remove('hidden');
+      pantryTitleEl.textContent = `📦 Pantry Items at ${store}:`;
+      const selCount = allStorePantry.filter((i) => extraInvSel[i.id]?.checked).length;
+      pantryCountEl.textContent = selCount ? `${selCount} selected` : '';
+      const filteredPantry = q
+        ? allStorePantry.filter((i) => `${i.name} ${i.category} ${i.packageSize} ${i.notes}`.toLowerCase().includes(q))
+        : allStorePantry;
+      pantryListEl.innerHTML = !filteredPantry.length
+        ? `<div class="settings-note" style="padding:4px 2px;">No pantry items match "${escHtml(q)}".</div>`
+        : filteredPantry
+            .map((i) => {
+              const sel = extraInvSel[i.id] || { checked: false, qty: 1 };
+              const alreadyOnList = activeKeys.has(`inv:${i.id}`);
+              const stockTxt =
+                i.trackStock === false
+                  ? 'As Needed'
+                  : `Have ${fmtNum(i.currentServings)} ${escHtml(i.unit || 'servings')}`;
+              const subParts = [escHtml(i.category || ''), stockTxt];
+              if (i.packageSize) subParts.push(escHtml(i.packageSize));
+              return `
+                <div class="history-row">
+                  <label class="history-left">
+                    <input type="checkbox" data-epantry-check="${escHtml(i.id)}" ${sel.checked ? 'checked' : ''} />
+                    <div>
+                      <div style="font-weight:700;font-size:0.9rem;">
+                        ${escHtml(i.name)}
+                        ${alreadyOnList ? `<span class="badge badge-ok">On List</span>` : ''}
+                      </div>
+                      <div style="font-size:0.78rem;color:var(--text-muted);">${subParts.filter(Boolean).join(' • ')}</div>
+                    </div>
+                  </label>
+                  <div class="history-right">
+                    <div class="pkg-counter">
+                      <button type="button" class="pkg-btn" data-epantry-dec="${escHtml(i.id)}" aria-label="Decrease">−</button>
+                      <span class="pkg-count">${sel.qty}</span>
+                      <button type="button" class="pkg-btn" data-epantry-inc="${escHtml(i.id)}" aria-label="Increase">+</button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+    }
+
+    // 2. Household Pick List (shown only if store has Household items)
+    const hhBox = document.getElementById('extraHhBox');
+    const hhListEl = document.getElementById('extraHhList');
+    const hhTitleEl = document.getElementById('extraHhTitle');
+    const hhCountEl = document.getElementById('extraHhSelectedCount');
+    if (!allStoreHh.length) {
+      hhBox.classList.add('hidden');
+      hhListEl.innerHTML = '';
+    } else {
+      hhBox.classList.remove('hidden');
+      hhTitleEl.textContent = `🏠 Household Items at ${store}:`;
+      const selCount = allStoreHh.filter((h) => extraHhSel[h.id]?.checked).length;
+      hhCountEl.textContent = selCount ? `${selCount} selected` : '';
+      const filteredHh = q
+        ? allStoreHh.filter((h) => `${h.name} ${h.category} ${h.modelSize} ${h.notes}`.toLowerCase().includes(q))
+        : allStoreHh;
+      hhListEl.innerHTML = !filteredHh.length
+        ? `<div class="settings-note" style="padding:4px 2px;">No household items match "${escHtml(q)}".</div>`
+        : filteredHh
+            .map((h) => {
+              const sel = extraHhSel[h.id] || { checked: false, qty: 1 };
+              const alreadyOnList = activeKeys.has(`hh:${h.id}`);
+              const stockTxt = h.trackStock
+                ? `Have ${fmtNum(h.currentQty)} ${escHtml(h.unit || 'items')}`
+                : 'As Needed';
+              const subParts = [escHtml(h.category || ''), stockTxt];
+              if (h.hasSchedule && h.nextDueDate) subParts.push(`Due ${escHtml(h.nextDueDate)}`);
+              if (h.modelSize) subParts.push(escHtml(h.modelSize));
+              return `
+                <div class="history-row">
+                  <label class="history-left">
+                    <input type="checkbox" data-ehh-check="${escHtml(h.id)}" ${sel.checked ? 'checked' : ''} />
+                    <div>
+                      <div style="font-weight:700;font-size:0.9rem;">
+                        ${escHtml(h.name)}
+                        ${alreadyOnList ? `<span class="badge badge-ok">On List</span>` : ''}
+                      </div>
+                      <div style="font-size:0.78rem;color:var(--text-muted);">${subParts.filter(Boolean).join(' • ')}</div>
+                    </div>
+                  </label>
+                  <div class="history-right">
+                    <div class="pkg-counter">
+                      <button type="button" class="pkg-btn" data-ehh-dec="${escHtml(h.id)}" aria-label="Decrease">−</button>
+                      <span class="pkg-count">${sel.qty}</span>
+                      <button type="button" class="pkg-btn" data-ehh-inc="${escHtml(h.id)}" aria-label="Increase">+</button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+    }
+
+    // 3. Previously Purchased Extras at Selected Store
     const box = document.getElementById('extraHistoryBox');
     const listEl = document.getElementById('extraHistoryList');
     const titleEl = document.getElementById('extraHistoryTitle');
     const countEl = document.getElementById('extraHistorySelectedCount');
 
-    const matches = state.extraHistory
-      .filter((h) => h.store.toLowerCase() === String(store || '').toLowerCase())
-      .sort((a, b) => a.name.localeCompare(b.name));
-
-    if (!matches.length) {
+    if (!allStoreHist.length) {
       box.classList.add('hidden');
       listEl.innerHTML = '';
       refreshAllOpenModalFabs();
@@ -1126,41 +1252,47 @@
     }
 
     box.classList.remove('hidden');
-    titleEl.textContent = `Previously bought at ${store} (select one or more):`;
+    titleEl.textContent = `Previously bought extras at ${store}:`;
 
-    const selectedCount = matches.filter((h) => extraHistorySel[h.id]?.checked).length;
+    const selectedCount = allStoreHist.filter((h) => extraHistorySel[h.id]?.checked).length;
     countEl.textContent = selectedCount ? `${selectedCount} selected` : '';
 
-    listEl.innerHTML = matches
-      .map((h) => {
-        const sel = extraHistorySel[h.id] || { checked: false, qty: 1 };
-        const alreadyOnList = state.extraItems.some(
-          (ex) => ex.store.toLowerCase() === h.store.toLowerCase() && ex.name.toLowerCase() === h.name.toLowerCase()
-        );
-        return `
-          <div class="history-row">
-            <label class="history-left">
-              <input type="checkbox" data-hist-check="${escHtml(h.id)}" ${sel.checked ? 'checked' : ''} />
-              <div>
-                <div style="font-weight:700;font-size:0.9rem;">
-                  ${escHtml(h.name)}
-                  ${alreadyOnList ? `<span class="badge badge-ok">On List</span>` : ''}
+    const filteredHist = q
+      ? allStoreHist.filter((h) => `${h.name} ${h.notes}`.toLowerCase().includes(q))
+      : allStoreHist;
+
+    listEl.innerHTML = !filteredHist.length
+      ? `<div class="settings-note" style="padding:4px 2px;">No saved extras match "${escHtml(q)}".</div>`
+      : filteredHist
+          .map((h) => {
+            const sel = extraHistorySel[h.id] || { checked: false, qty: 1 };
+            const alreadyOnList = state.extraItems.some(
+              (ex) => ex.store.toLowerCase() === h.store.toLowerCase() && ex.name.toLowerCase() === h.name.toLowerCase()
+            );
+            return `
+              <div class="history-row">
+                <label class="history-left">
+                  <input type="checkbox" data-hist-check="${escHtml(h.id)}" ${sel.checked ? 'checked' : ''} />
+                  <div>
+                    <div style="font-weight:700;font-size:0.9rem;">
+                      ${escHtml(h.name)}
+                      ${alreadyOnList ? `<span class="badge badge-ok">On List</span>` : ''}
+                    </div>
+                    ${h.notes ? `<div style="font-size:0.78rem;color:var(--text-muted);">${escHtml(h.notes)}</div>` : ''}
+                  </div>
+                </label>
+                <div class="history-right">
+                  <div class="pkg-counter">
+                    <button type="button" class="pkg-btn" data-hist-dec="${escHtml(h.id)}" aria-label="Decrease">−</button>
+                    <span class="pkg-count">${sel.qty}</span>
+                    <button type="button" class="pkg-btn" data-hist-inc="${escHtml(h.id)}" aria-label="Increase">+</button>
+                  </div>
+                  <button type="button" class="history-del-btn" data-hist-del="${escHtml(h.id)}" title="Remove from saved history" aria-label="Remove from saved history">✕</button>
                 </div>
-                ${h.notes ? `<div style="font-size:0.78rem;color:var(--text-muted);">${escHtml(h.notes)}</div>` : ''}
               </div>
-            </label>
-            <div class="history-right">
-              <div class="pkg-counter">
-                <button type="button" class="pkg-btn" data-hist-dec="${escHtml(h.id)}" aria-label="Decrease">−</button>
-                <span class="pkg-count">${sel.qty}</span>
-                <button type="button" class="pkg-btn" data-hist-inc="${escHtml(h.id)}" aria-label="Increase">+</button>
-              </div>
-              <button type="button" class="history-del-btn" data-hist-del="${escHtml(h.id)}" title="Remove from saved history" aria-label="Remove from saved history">✕</button>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
+            `;
+          })
+          .join('');
 
     refreshAllOpenModalFabs();
   }
@@ -1168,11 +1300,14 @@
   // ---------- Render: Unified Shopping List ----------
   function getShoppingEntries() {
     const entries = [];
+    const manualMap = state.manualShopItems || {};
 
     state.inventory.forEach((item) => {
       const status = getItemStatus(item);
-      if (status === 'warn' || status === 'urgent') {
-        const key = `inv:${item.id}`;
+      const key = `inv:${item.id}`;
+      const isAuto = status === 'warn' || status === 'urgent';
+      const isManual = Boolean(manualMap[key]);
+      if (isAuto || isManual) {
         if (!shopPkgCounts[key]) shopPkgCounts[key] = 1;
         entries.push({
           key,
@@ -1181,6 +1316,8 @@
           name: item.name,
           store: item.store || 'Other',
           status,
+          isManualOnly: !isAuto && isManual,
+          trackStock: item.trackStock !== false,
           packageSize: item.packageSize,
           unit: item.unit || 'servings',
           qtyPerPackage: item.servingsPerPackage,
@@ -1192,8 +1329,10 @@
 
     state.household.forEach((h) => {
       const info = getHouseholdStatusInfo(h);
-      if (info.needsShopping) {
-        const key = `hh:${h.id}`;
+      const key = `hh:${h.id}`;
+      const isAuto = info.needsShopping;
+      const isManual = Boolean(manualMap[key]);
+      if (isAuto || isManual) {
         if (!shopPkgCounts[key]) shopPkgCounts[key] = 1;
         entries.push({
           key,
@@ -1202,6 +1341,8 @@
           name: h.name,
           store: h.store || 'Amazon',
           status: info.overall,
+          isManualOnly: !isAuto && isManual,
+          needsBuyForDue: info.needsBuyForDue,
           packageSize: h.modelSize,
           unit: h.unit || 'items',
           qtyPerPackage: h.trackStock ? h.qtyPerPackage : 1,
@@ -1281,8 +1422,10 @@
       .sort()
       .map((store) => {
         const list = grouped[store].sort((a, b) => {
-          const rank = { urgent: 0, warn: 1, extra: 2 };
-          if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
+          const rank = { urgent: 0, warn: 1, ok: 2, as_needed: 2, extra: 3 };
+          const ra = rank[a.status] ?? 3;
+          const rb = rank[b.status] ?? 3;
+          if (ra !== rb) return ra - rb;
           return a.name.localeCompare(b.name);
         });
         const isCollapsed = !!collapsedStores[store];
@@ -1292,21 +1435,28 @@
             const pkgCount = Math.max(1, shopPkgCounts[e.key] || 1);
             const totalAdd = pkgCount * e.qtyPerPackage;
 
-            const statusBadge =
-              e.status === 'urgent'
-                ? `<span class="badge badge-urgent">Urgent</span>`
-                : e.status === 'warn'
-                ? `<span class="badge badge-warn">Warning</span>`
-                : `<span class="badge badge-neutral">Extra</span>`;
+            let statusBadge = `<span class="badge badge-neutral">Extra</span>`;
+            if (e.status === 'urgent') statusBadge = `<span class="badge badge-urgent">Urgent</span>`;
+            else if (e.status === 'warn') statusBadge = `<span class="badge badge-warn">Warning</span>`;
+            else if (e.status === 'as_needed' || (e.type === 'household' && !e.trackStock && e.isManualOnly)) {
+              statusBadge = `<span class="badge badge-neutral">As Needed</span>`;
+            } else if (e.status === 'ok') {
+              statusBadge = `<span class="badge badge-ok">Added</span>`;
+            }
 
             const typeBadge = e.type === 'household' ? `<span class="badge badge-info">🏠 Household</span>` : '';
 
             let subLine = '';
             if (e.type === 'inventory') {
-              subLine = `Have ${fmtNum(e.currentQty)} ${escHtml(e.unit)}${e.packageSize ? ' • ' + escHtml(e.packageSize) : ''}`;
+              if (!e.trackStock) {
+                subLine = `As Needed${e.packageSize ? ' • ' + escHtml(e.packageSize) : ''}`;
+              } else {
+                subLine = `Have ${fmtNum(e.currentQty)} ${escHtml(e.unit)}${e.packageSize ? ' • ' + escHtml(e.packageSize) : ''}`;
+              }
             } else if (e.type === 'household') {
               const parts = [];
               if (e.trackStock) parts.push(`Have ${fmtNum(e.currentQty)} ${escHtml(e.unit)}`);
+              else parts.push('As Needed');
               if (e.hasSchedule && e.nextDueDate) parts.push(`${formatDuePhrase(e.daysUntil)} (${e.nextDueDate})`);
               if (e.packageSize) parts.push(escHtml(e.packageSize));
               subLine = parts.join(' • ') || 'Household item';
@@ -1314,13 +1464,23 @@
               subLine = e.notes ? escHtml(e.notes) : 'Manual extra item';
             }
 
+            const removeManualBtn = e.isManualOnly
+              ? `<button type="button" class="shop-manual-remove" data-remove-manual="${escHtml(e.key)}" title="Remove from shopping list" aria-label="Remove from shopping list">✕</button>`
+              : '';
+
             let previewHtml = '';
             if (e.type === 'inventory') {
-              previewHtml = `<span class="restock-preview">${pkgCount} × ${fmtNum(e.qtyPerPackage)} = +${fmtNum(totalAdd)} ${escHtml(e.unit)}</span>`;
-            } else if (e.type === 'household') {
               previewHtml = e.trackStock
-                ? `<span class="restock-preview">${pkgCount} × ${fmtNum(e.qtyPerPackage)} = +${fmtNum(totalAdd)} ${escHtml(e.unit)}</span>`
-                : `<span class="restock-preview">Advances +${e.intervalMonths} mo</span>`;
+                ? `<span class="restock-preview">${pkgCount} × ${fmtNum(e.qtyPerPackage)} = +${fmtNum(totalAdd)} ${escHtml(e.unit)}</span>${removeManualBtn}`
+                : `<span class="restock-preview">Qty: ${pkgCount}</span>${removeManualBtn}`;
+            } else if (e.type === 'household') {
+              if (e.trackStock) {
+                previewHtml = `<span class="restock-preview">${pkgCount} × ${fmtNum(e.qtyPerPackage)} = +${fmtNum(totalAdd)} ${escHtml(e.unit)}</span>${removeManualBtn}`;
+              } else if (e.needsBuyForDue) {
+                previewHtml = `<span class="restock-preview">Advances +${e.intervalMonths} mo</span>`;
+              } else {
+                previewHtml = `<span class="restock-preview">Qty: ${pkgCount}</span>${removeManualBtn}`;
+              }
             } else {
               previewHtml = `<span class="restock-preview">Qty: ${pkgCount}</span><button type="button" class="btn btn-secondary btn-sm" data-extra-edit="${escHtml(e.id)}">Edit</button>`;
             }
@@ -1377,21 +1537,29 @@
       invChanges: [],
       hhChanges: [],
       removedExtras: [],
+      clearedManualKeys: [],
       checkedKeys: [],
       pkgCounts: {}
     };
+    if (!state.manualShopItems || typeof state.manualShopItems !== 'object') state.manualShopItems = {};
 
     checkedEntries.forEach((e) => {
       const pkgCount = Math.max(1, shopPkgCounts[e.key] || 1);
       undoSnap.checkedKeys.push(e.key);
       undoSnap.pkgCounts[e.key] = pkgCount;
+      if (state.manualShopItems[e.key]) {
+        undoSnap.clearedManualKeys.push(e.key);
+        delete state.manualShopItems[e.key];
+      }
 
       if (e.type === 'inventory') {
         const item = state.inventory.find((i) => i.id === e.id);
         if (item) {
-          const added = Math.round(pkgCount * item.servingsPerPackage * 100) / 100;
-          item.currentServings = Math.round((item.currentServings + added) * 100) / 100;
-          undoSnap.invChanges.push({ id: item.id, added });
+          if (item.trackStock !== false) {
+            const added = Math.round(pkgCount * item.servingsPerPackage * 100) / 100;
+            item.currentServings = Math.round((item.currentServings + added) * 100) / 100;
+            undoSnap.invChanges.push({ id: item.id, added });
+          }
           invCount++;
         }
       } else if (e.type === 'household') {
@@ -1403,7 +1571,7 @@
             const added = Math.round(pkgCount * h.qtyPerPackage * 100) / 100;
             h.currentQty = Math.round((h.currentQty + added) * 100) / 100;
             undoSnap.hhChanges.push({ id: h.id, added, prevQty, prevNextDueDate, mode: 'stock' });
-          } else if (h.hasSchedule && h.nextDueDate) {
+          } else if (e.needsBuyForDue && h.hasSchedule && h.nextDueDate) {
             h.nextDueDate = addMonthsIso(h.nextDueDate, h.intervalMonths);
             undoSnap.hhChanges.push({ id: h.id, added: 0, prevQty, prevNextDueDate, mode: 'date' });
           }
@@ -1428,6 +1596,10 @@
     showToast(`Restocked / cleared: ${parts.join(', ')}.`, UNDO_TOAST_MS, {
       label: 'Undo',
       onClick: () => {
+        if (!state.manualShopItems || typeof state.manualShopItems !== 'object') state.manualShopItems = {};
+        undoSnap.clearedManualKeys.forEach((k) => {
+          state.manualShopItems[k] = true;
+        });
         undoSnap.invChanges.forEach((c) => {
           const item = state.inventory.find((i) => i.id === c.id);
           if (item) {
@@ -2647,12 +2819,16 @@
   function openExtraModal(ex = null) {
     hideInlineNewStore('extra', false);
     extraHistorySel = {};
+    extraInvSel = {};
+    extraHhSel = {};
     document.getElementById('extraForm').reset();
     document.getElementById('extraModalTitle').textContent = ex ? 'Edit Extra Shopping Item' : 'Add Extra Shopping Item';
     document.getElementById('btnSaveExtra').textContent = ex ? 'Save Changes' : 'Add to List';
     document.getElementById('extraId').value = ex ? ex.id : '';
     document.getElementById('extraName').value = ex ? ex.name : '';
     document.getElementById('extraNameLabel').textContent = ex ? 'Item Name *' : 'Or Add a New Item';
+    const searchEl = document.getElementById('extraStoreSearch');
+    if (searchEl) searchEl.value = '';
 
     const defaultStore = ex ? ex.store : activeShopStore !== 'All' ? activeShopStore : 'Costco';
     const storeSel = document.getElementById('extraStore');
@@ -2663,9 +2839,12 @@
     document.getElementById('extraQty').value = ex ? Math.max(1, shopPkgCounts[key] || ex.qty || 1) : 1;
     document.getElementById('extraNotes').value = ex ? ex.notes : '';
     document.getElementById('btnDeleteExtra').classList.toggle('hidden', !ex);
-    ['extraName', 'extraNotes'].forEach((id) => delete cursorMap[id]);
+    ['extraName', 'extraNotes', 'extraStoreSearch'].forEach((id) => delete cursorMap[id]);
 
     if (ex) {
+      document.getElementById('extraStoreSearchWrap').classList.add('hidden');
+      document.getElementById('extraPantryBox').classList.add('hidden');
+      document.getElementById('extraHhBox').classList.add('hidden');
       document.getElementById('extraHistoryBox').classList.add('hidden');
     } else {
       renderExtraHistoryForStore(storeSel.value);
@@ -3297,7 +3476,8 @@
           extraHistory: Array.isArray(parsed.extraHistory) ? parsed.extraHistory.map(normalizeExtraHistory) : [],
           cookHistory: Array.isArray(parsed.cookHistory) ? parsed.cookHistory.slice(-25) : [],
           shopChecked: parsed.shopChecked && typeof parsed.shopChecked === 'object' ? { ...parsed.shopChecked } : {},
-          shopPkgCounts: parsed.shopPkgCounts && typeof parsed.shopPkgCounts === 'object' ? { ...parsed.shopPkgCounts } : {}
+          shopPkgCounts: parsed.shopPkgCounts && typeof parsed.shopPkgCounts === 'object' ? { ...parsed.shopPkgCounts } : {},
+          manualShopItems: parsed.manualShopItems && typeof parsed.manualShopItems === 'object' ? { ...parsed.manualShopItems } : {}
         };
         shopChecked = state.shopChecked;
         shopPkgCounts = state.shopPkgCounts;
@@ -3621,6 +3801,17 @@
         renderShoppingList();
         return;
       }
+      const removeManual = e.target.closest('[data-remove-manual]');
+      if (removeManual) {
+        const key = removeManual.dataset.removeManual;
+        if (state.manualShopItems) delete state.manualShopItems[key];
+        delete shopChecked[key];
+        delete shopPkgCounts[key];
+        saveState();
+        renderShoppingList();
+        showToast('Removed from shopping list.');
+        return;
+      }
       const extraEdit = e.target.closest('[data-extra-edit]');
       if (extraEdit) {
         const ex = state.extraItems.find((x) => x.id === extraEdit.dataset.extraEdit);
@@ -3660,6 +3851,69 @@
       else delete shopChecked[cb.dataset.shopCheck];
       saveState();
       renderShoppingList();
+    });
+
+    // Store Pick Lists Search + Pantry & Household Multi-Select
+    document.getElementById('extraStoreSearch').addEventListener('input', () => {
+      if (!document.getElementById('extraId').value) {
+        renderExtraHistoryForStore(document.getElementById('extraStore').value);
+      }
+    });
+
+    document.getElementById('extraPantryList').addEventListener('change', (e) => {
+      const cb = e.target.closest('[data-epantry-check]');
+      if (!cb) return;
+      const id = cb.dataset.epantryCheck;
+      if (!extraInvSel[id]) extraInvSel[id] = { checked: false, qty: 1 };
+      extraInvSel[id].checked = cb.checked;
+      renderExtraHistoryForStore(document.getElementById('extraStore').value);
+    });
+
+    document.getElementById('extraPantryList').addEventListener('click', (e) => {
+      const inc = e.target.closest('[data-epantry-inc]');
+      if (inc) {
+        const id = inc.dataset.epantryInc;
+        if (!extraInvSel[id]) extraInvSel[id] = { checked: true, qty: 1 };
+        extraInvSel[id].qty += 1;
+        extraInvSel[id].checked = true;
+        renderExtraHistoryForStore(document.getElementById('extraStore').value);
+        return;
+      }
+      const dec = e.target.closest('[data-epantry-dec]');
+      if (dec) {
+        const id = dec.dataset.epantryDec;
+        if (!extraInvSel[id]) extraInvSel[id] = { checked: true, qty: 1 };
+        extraInvSel[id].qty = Math.max(1, extraInvSel[id].qty - 1);
+        renderExtraHistoryForStore(document.getElementById('extraStore').value);
+      }
+    });
+
+    document.getElementById('extraHhList').addEventListener('change', (e) => {
+      const cb = e.target.closest('[data-ehh-check]');
+      if (!cb) return;
+      const id = cb.dataset.ehhCheck;
+      if (!extraHhSel[id]) extraHhSel[id] = { checked: false, qty: 1 };
+      extraHhSel[id].checked = cb.checked;
+      renderExtraHistoryForStore(document.getElementById('extraStore').value);
+    });
+
+    document.getElementById('extraHhList').addEventListener('click', (e) => {
+      const inc = e.target.closest('[data-ehh-inc]');
+      if (inc) {
+        const id = inc.dataset.ehhInc;
+        if (!extraHhSel[id]) extraHhSel[id] = { checked: true, qty: 1 };
+        extraHhSel[id].qty += 1;
+        extraHhSel[id].checked = true;
+        renderExtraHistoryForStore(document.getElementById('extraStore').value);
+        return;
+      }
+      const dec = e.target.closest('[data-ehh-dec]');
+      if (dec) {
+        const id = dec.dataset.ehhDec;
+        if (!extraHhSel[id]) extraHhSel[id] = { checked: true, qty: 1 };
+        extraHhSel[id].qty = Math.max(1, extraHhSel[id].qty - 1);
+        renderExtraHistoryForStore(document.getElementById('extraStore').value);
+      }
     });
 
     // Extra Item History Multi-Select
@@ -3732,6 +3986,41 @@
       }
 
       let addedCount = 0;
+      if (!state.manualShopItems || typeof state.manualShopItems !== 'object') state.manualShopItems = {};
+      const activeKeys = new Set(getShoppingEntries().map((en) => en.key));
+
+      // Add selected Pantry items for this store
+      state.inventory
+        .filter((i) => String(i.store || '').toLowerCase() === store.toLowerCase())
+        .forEach((i) => {
+          const sel = extraInvSel[i.id];
+          if (!sel || !sel.checked) return;
+          const key = `inv:${i.id}`;
+          if (activeKeys.has(key)) {
+            shopPkgCounts[key] = (shopPkgCounts[key] || 1) + sel.qty;
+          } else {
+            state.manualShopItems[key] = true;
+            shopPkgCounts[key] = sel.qty;
+          }
+          addedCount++;
+        });
+
+      // Add selected Household items for this store
+      state.household
+        .filter((h) => String(h.store || '').toLowerCase() === store.toLowerCase())
+        .forEach((h) => {
+          const sel = extraHhSel[h.id];
+          if (!sel || !sel.checked) return;
+          const key = `hh:${h.id}`;
+          if (activeKeys.has(key)) {
+            shopPkgCounts[key] = (shopPkgCounts[key] || 1) + sel.qty;
+          } else {
+            state.manualShopItems[key] = true;
+            shopPkgCounts[key] = sel.qty;
+          }
+          addedCount++;
+        });
+
       const storeHistory = state.extraHistory.filter((h) => h.store.toLowerCase() === store.toLowerCase());
       storeHistory.forEach((h) => {
         const sel = extraHistorySel[h.id];
@@ -3768,7 +4057,7 @@
       }
 
       if (!addedCount) {
-        showToast('Check at least one saved item or enter a new item name.');
+        showToast('Check at least one item or enter a new item name.');
         return;
       }
 
@@ -3862,6 +4151,7 @@
       if (!trackStock && id) {
         delete shopChecked[`inv:${id}`];
         delete shopPkgCounts[`inv:${id}`];
+        if (state.manualShopItems) delete state.manualShopItems[`inv:${id}`];
       }
       if (!data.name) return;
       if (id) {
@@ -3899,6 +4189,7 @@
       state.inventory = state.inventory.filter((i) => i.id !== id);
       delete shopChecked[`inv:${id}`];
       delete shopPkgCounts[`inv:${id}`];
+      if (state.manualShopItems) delete state.manualShopItems[`inv:${id}`];
       saveState();
       document.getElementById('foodModal').classList.add('hidden');
       renderAll();
@@ -4029,6 +4320,7 @@
       state.household = state.household.filter((x) => x.id !== id);
       delete shopChecked[`hh:${id}`];
       delete shopPkgCounts[`hh:${id}`];
+      if (state.manualShopItems) delete state.manualShopItems[`hh:${id}`];
       saveState();
       document.getElementById('householdModal').classList.add('hidden');
       renderAll();

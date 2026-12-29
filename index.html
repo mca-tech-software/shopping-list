@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#166534" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Shopping List v17</title>
+  <title>Shopping List v18</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -29,7 +29,7 @@
   <header class="app-header">
     <div class="brand">
       <h1>Shopping List</h1>
-      <span class="version-pill" id="headerVersion">v17</span>
+      <span class="version-pill" id="headerVersion">v18</span>
     </div>
     <div class="header-actions">
       <button type="button" id="btnThemeToggle" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">🌙</button>
@@ -628,7 +628,33 @@
             </div>
           </div>
 
-          <!-- Previously Purchased at Selected Store (shown in Add mode) -->
+          <!-- Quick Search for Store Pick Lists (shown in Add mode when items exist) -->
+          <div id="extraStoreSearchWrap" class="form-group extra-pick-search hidden">
+            <div class="voice-input-wrap">
+              <input type="text" id="extraStoreSearch" placeholder="Filter items at this store..." autocomplete="off" />
+              <button type="button" class="mic-btn" data-voice-target="extraStoreSearch" title="Voice filter store items" aria-label="Voice filter store items">🎤</button>
+            </div>
+          </div>
+
+          <!-- Pantry Items at Selected Store (shown in Add mode) -->
+          <div id="extraPantryBox" class="history-box hidden">
+            <div class="history-box-title">
+              <span id="extraPantryTitle">📦 Pantry Items (select one or more):</span>
+              <span id="extraPantrySelectedCount"></span>
+            </div>
+            <div id="extraPantryList" class="history-list"></div>
+          </div>
+
+          <!-- Household Items at Selected Store (shown in Add mode) -->
+          <div id="extraHhBox" class="history-box hidden">
+            <div class="history-box-title">
+              <span id="extraHhTitle">🏠 Household Items (select one or more):</span>
+              <span id="extraHhSelectedCount"></span>
+            </div>
+            <div id="extraHhList" class="history-list"></div>
+          </div>
+
+          <!-- Previously Purchased Extras at Selected Store (shown in Add mode) -->
           <div id="extraHistoryBox" class="history-box hidden">
             <div class="history-box-title">
               <span id="extraHistoryTitle">Previously bought here (check one or more):</span>
@@ -709,7 +735,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h3>App Updates (Manual Only)</h3>
-          <p class="settings-note">Current version: <strong id="settingsVersionText">v17</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
+          <p class="settings-note">Current version: <strong id="settingsVersionText">v18</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="btnCheckUpdates" class="btn">Check for Updates</button>
             <span id="updateCheckStatus" class="settings-note"></span>
