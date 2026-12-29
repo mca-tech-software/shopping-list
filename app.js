@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v14';
+  const APP_VERSION = 'v15';
   const STORAGE_KEY = 'shopping_list_pwa_v1';
   const ADD_NEW_STORE_VAL = '__ADD_NEW_STORE__';
 
@@ -42,8 +42,8 @@
   let activeMealsView = 'list';
   let activeShopStore = 'All';
   let collapsedStores = {};
-  let shopChecked = {};
-  let shopPkgCounts = {};
+  let shopChecked = state.shopChecked || {};
+  let shopPkgCounts = state.shopPkgCounts || {};
   let extraHistorySel = {};
   let reminderDismissed = false;
   let hhDueDateManuallyEdited = false;
@@ -89,7 +89,9 @@
       schedule: [],
       extraItems: [],
       extraHistory: [],
-      cookHistory: []
+      cookHistory: [],
+      shopChecked: {},
+      shopPkgCounts: {}
     };
   }
 
@@ -124,7 +126,9 @@
         schedule: Array.isArray(parsed.schedule) ? parsed.schedule : [],
         extraItems,
         extraHistory,
-        cookHistory: Array.isArray(parsed.cookHistory) ? parsed.cookHistory.slice(-25) : []
+        cookHistory: Array.isArray(parsed.cookHistory) ? parsed.cookHistory.slice(-25) : [],
+        shopChecked: parsed.shopChecked && typeof parsed.shopChecked === 'object' ? { ...parsed.shopChecked } : {},
+        shopPkgCounts: parsed.shopPkgCounts && typeof parsed.shopPkgCounts === 'object' ? { ...parsed.shopPkgCounts } : {}
       };
     } catch (e) {
       console.error('Failed to load state:', e);
@@ -235,6 +239,8 @@
 
   function saveState() {
     state.version = APP_VERSION;
+    state.shopChecked = shopChecked;
+    state.shopPkgCounts = shopPkgCounts;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }
 
@@ -1221,26 +1227,45 @@
     let invCount = 0;
     let hhCount = 0;
     let extraCount = 0;
+    const undoSnap = {
+      invChanges: [],
+      hhChanges: [],
+      removedExtras: [],
+      checkedKeys: [],
+      pkgCounts: {}
+    };
 
     checkedEntries.forEach((e) => {
       const pkgCount = Math.max(1, shopPkgCounts[e.key] || 1);
+      undoSnap.checkedKeys.push(e.key);
+      undoSnap.pkgCounts[e.key] = pkgCount;
+
       if (e.type === 'inventory') {
         const item = state.inventory.find((i) => i.id === e.id);
         if (item) {
-          item.currentServings = Math.round((item.currentServings + pkgCount * item.servingsPerPackage) * 100) / 100;
+          const added = Math.round(pkgCount * item.servingsPerPackage * 100) / 100;
+          item.currentServings = Math.round((item.currentServings + added) * 100) / 100;
+          undoSnap.invChanges.push({ id: item.id, added });
           invCount++;
         }
       } else if (e.type === 'household') {
         const h = state.household.find((x) => x.id === e.id);
         if (h) {
+          const prevQty = h.currentQty;
+          const prevNextDueDate = h.nextDueDate;
           if (h.trackStock) {
-            h.currentQty = Math.round((h.currentQty + pkgCount * h.qtyPerPackage) * 100) / 100;
+            const added = Math.round(pkgCount * h.qtyPerPackage * 100) / 100;
+            h.currentQty = Math.round((h.currentQty + added) * 100) / 100;
+            undoSnap.hhChanges.push({ id: h.id, added, prevQty, prevNextDueDate, mode: 'stock' });
           } else if (h.hasSchedule && h.nextDueDate) {
             h.nextDueDate = addMonthsIso(h.nextDueDate, h.intervalMonths);
+            undoSnap.hhChanges.push({ id: h.id, added: 0, prevQty, prevNextDueDate, mode: 'date' });
           }
           hhCount++;
         }
       } else {
+        const removed = state.extraItems.find((ex) => ex.id === e.id);
+        if (removed) undoSnap.removedExtras.push({ ...removed });
         state.extraItems = state.extraItems.filter((ex) => ex.id !== e.id);
         extraCount++;
       }
@@ -1254,7 +1279,39 @@
     if (invCount) parts.push(`${invCount} pantry`);
     if (hhCount) parts.push(`${hhCount} household`);
     if (extraCount) parts.push(`${extraCount} extra`);
-    showToast(`Restocked / cleared: ${parts.join(', ')}.`);
+    showToast(`Restocked / cleared: ${parts.join(', ')}.`, 8000, {
+      label: 'Undo',
+      onClick: () => {
+        undoSnap.invChanges.forEach((c) => {
+          const item = state.inventory.find((i) => i.id === c.id);
+          if (item) {
+            item.currentServings = Math.max(0, Math.round((item.currentServings - c.added) * 100) / 100);
+          }
+        });
+        undoSnap.hhChanges.forEach((c) => {
+          const h = state.household.find((x) => x.id === c.id);
+          if (h) {
+            if (c.mode === 'stock') {
+              h.currentQty = Math.max(0, Math.round((h.currentQty - c.added) * 100) / 100);
+            } else if (c.mode === 'date') {
+              h.nextDueDate = c.prevNextDueDate;
+            }
+          }
+        });
+        undoSnap.removedExtras.forEach((ex) => {
+          if (!state.extraItems.some((x) => x.id === ex.id)) {
+            state.extraItems.push(normalizeExtra(ex));
+          }
+        });
+        undoSnap.checkedKeys.forEach((k) => {
+          shopChecked[k] = true;
+          if (undoSnap.pkgCounts[k]) shopPkgCounts[k] = undoSnap.pkgCounts[k];
+        });
+        saveState();
+        renderAll();
+        showToast('Restock undone — items restored to your shopping list.');
+      }
+    });
   }
 
   // ---------- Render: Pantry (Food Inventory) ----------
@@ -1443,13 +1500,30 @@
   function markHouseholdReplaced(id) {
     const h = state.household.find((x) => x.id === id);
     if (!h || !h.hasSchedule || !h.nextDueDate) return;
+    const prevNextDueDate = h.nextDueDate;
+    const prevQty = h.currentQty;
+    const deductedStock = h.trackStock && h.currentQty > 0;
     h.nextDueDate = addMonthsIso(h.nextDueDate, h.intervalMonths);
-    if (h.trackStock && h.currentQty > 0) {
+    if (deductedStock) {
       h.currentQty = Math.max(0, Math.round((h.currentQty - 1) * 100) / 100);
     }
     saveState();
     renderAll();
-    showToast(`Marked "${h.name}" replaced — next due ${h.nextDueDate}.`);
+    showToast(`Marked "${h.name}" replaced — next due ${h.nextDueDate}.`, 8000, {
+      label: 'Undo',
+      onClick: () => {
+        const cur = state.household.find((x) => x.id === id);
+        if (!cur) return;
+        cur.nextDueDate = prevNextDueDate;
+        if (deductedStock) cur.currentQty = prevQty;
+        saveState();
+        renderAll();
+        if (activeHhDayIso && !document.getElementById('hhDayModal').classList.contains('hidden')) {
+          openHhDayModal(activeHhDayIso);
+        }
+        showToast(`Undid replacement for "${cur.name}".`);
+      }
+    });
   }
 
   // ---------- Render: Household Calendar ----------
@@ -1833,8 +1907,16 @@
   }
 
   function cookMealById(mealId, scheduleEntry = null) {
-    const meal = state.meals.find((m) => m.id === mealId);
-    if (!meal) return false;
+    let meal = state.meals.find((m) => m.id === mealId);
+    if (!meal && scheduleEntry && scheduleEntry.mealName) {
+      const lower = String(scheduleEntry.mealName).toLowerCase();
+      meal = state.meals.find((m) => m.name.toLowerCase() === lower);
+      if (meal) scheduleEntry.mealId = meal.id;
+    }
+    if (!meal) {
+      if (scheduleEntry) showToast(`Meal "${scheduleEntry.mealName || 'Unknown'}" was not found in Meals List.`);
+      return false;
+    }
     const effectiveIngs = getEffectiveIngredientsForMeal(meal);
     const deductions = deductIngredientListFromPantry(effectiveIngs);
 
@@ -2142,13 +2224,14 @@
     const searchEl = document.getElementById('ingPickerSearch');
     searchEl.value = '';
     delete cursorMap[searchEl.id];
-    renderIngPicker();
     document.getElementById('ingPickerModal').classList.remove('hidden');
+    renderIngPicker(true);
     refreshAllOpenModalFabs();
   }
 
-  function renderIngPicker() {
+  function renderIngPicker(scrollToSelected = false) {
     const q = document.getElementById('ingPickerSearch').value.trim().toLowerCase();
+    const currentSelectedName = (activeIngRowBtn?.dataset.ingName || '').trim().toLowerCase();
     const catsPresent = getAllPantryCategories();
     const counts = { All: state.inventory.length };
     catsPresent.forEach((c) => {
@@ -2177,19 +2260,32 @@
       listEl.innerHTML = `<div class="settings-note" style="padding:12px 0;">No pantry ingredients match. Add food items on the Pantry tab first.</div>`;
     } else {
       listEl.innerHTML = matches
-        .map(
-          (i) => `
-          <button type="button" class="picker-item-btn" data-pick-ing-name="${escHtml(i.name)}">
+        .map((i) => {
+          const isCurrent = currentSelectedName && i.name.toLowerCase() === currentSelectedName;
+          return `
+          <button type="button" class="picker-item-btn ${isCurrent ? 'selected' : ''}" data-pick-ing-name="${escHtml(i.name)}">
             <div class="picker-item-main">
               <span class="picker-item-title">${escHtml(i.name)}</span>
               <span class="picker-item-sub">${escHtml(i.category || 'Other')} • 🏪 ${escHtml(i.store || 'Other')} • Have ${fmtNum(i.currentServings)} ${escHtml(i.unit || 'servings')}</span>
             </div>
-            <span class="badge badge-neutral">${escHtml(i.unit || 'servings')}</span>
-          </button>`
-        )
+            <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
+              ${isCurrent ? `<span class="badge badge-ok">Current</span>` : ''}
+              <span class="badge badge-neutral">${escHtml(i.unit || 'servings')}</span>
+            </div>
+          </button>`;
+        })
         .join('');
     }
-    refreshModalScrollFabs(document.getElementById('ingPickerModal'));
+    const modalEl = document.getElementById('ingPickerModal');
+    refreshModalScrollFabs(modalEl);
+    if (scrollToSelected === true) {
+      requestAnimationFrame(() => {
+        const selEl = listEl.querySelector('.picker-item-btn.selected');
+        if (selEl && typeof selEl.scrollIntoView === 'function') {
+          selEl.scrollIntoView({ block: 'center', behavior: 'auto' });
+        }
+      });
+    }
   }
 
   // ---------- Inline Custom Store UI Helpers ----------
@@ -2291,7 +2387,7 @@
 
   function openHouseholdModal(item = null) {
     hideInlineNewStore('hh', false);
-    hhDueDateManuallyEdited = false;
+    hhDueDateManuallyEdited = Boolean(item && item.nextDueDate);
     document.getElementById('hhModalTitle').textContent = item ? 'Edit Household Item' : 'Add Household Item';
     document.getElementById('hhId').value = item ? item.id : '';
     document.getElementById('hhName').value = item ? item.name : '';
@@ -2352,6 +2448,19 @@
     refreshAllOpenModalFabs();
   }
 
+  function wireRowQtyStepper(row) {
+    const input = row.querySelector('input[type="number"]');
+    if (!input) return;
+    row.querySelectorAll('.qty-step-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const delta = parseFloat(btn.dataset.qtyStep || '0');
+        const current = toNum(input.value, 1);
+        const next = Math.max(0.25, Math.round((current + delta) * 100) / 100);
+        input.value = fmtNum(next);
+      });
+    });
+  }
+
   function addIngredientRowToList(containerId, ingName = '', servingsUsed = 1) {
     const list = document.getElementById(containerId);
     const row = document.createElement('div');
@@ -2363,11 +2472,18 @@
         <span class="ing-pick-label">${escHtml(labelText)}</span>
         <span aria-hidden="true">▾</span>
       </button>
-      <input type="number" class="ing-qty" step="0.25" min="0.25" value="${fmtNum(servingsUsed)}" />
-      <button type="button" class="btn btn-danger btn-sm ing-remove" aria-label="Remove ingredient">✕</button>
+      <div class="row-controls">
+        <div class="qty-stepper" aria-label="Servings used">
+          <button type="button" class="qty-step-btn" data-qty-step="-0.25" aria-label="Decrease servings">−</button>
+          <input type="number" class="ing-qty" step="0.25" min="0.25" value="${fmtNum(servingsUsed)}" />
+          <button type="button" class="qty-step-btn" data-qty-step="0.25" aria-label="Increase servings">+</button>
+        </div>
+        <button type="button" class="btn btn-danger btn-sm ing-remove" aria-label="Remove ingredient">✕</button>
+      </div>
     `;
     const pickBtn = row.querySelector('.ing-pick-btn');
     pickBtn.addEventListener('click', () => openIngPickerModal(pickBtn));
+    wireRowQtyStepper(row);
     row.querySelector('.ing-remove').addEventListener('click', () => {
       row.remove();
       refreshAllOpenModalFabs();
@@ -2405,11 +2521,18 @@
         <span class="ing-pick-label">${escHtml(labelText)}</span>
         <span aria-hidden="true">▾</span>
       </button>
-      <input type="number" class="comp-qty" step="0.25" min="0.25" value="${fmtNum(servingsUsed)}" title="Portions / Multiplier" />
-      <button type="button" class="btn btn-danger btn-sm comp-remove" aria-label="Remove component">✕</button>
+      <div class="row-controls">
+        <div class="qty-stepper" aria-label="Component portions">
+          <button type="button" class="qty-step-btn" data-qty-step="-0.25" aria-label="Decrease portions">−</button>
+          <input type="number" class="comp-qty" step="0.25" min="0.25" value="${fmtNum(servingsUsed)}" title="Portions / Multiplier" />
+          <button type="button" class="qty-step-btn" data-qty-step="0.25" aria-label="Increase portions">+</button>
+        </div>
+        <button type="button" class="btn btn-danger btn-sm comp-remove" aria-label="Remove component">✕</button>
+      </div>
     `;
     const pickBtn = row.querySelector('.ing-pick-btn');
     pickBtn.addEventListener('click', () => openCompPickerModal(pickBtn));
+    wireRowQtyStepper(row);
     row.querySelector('.comp-remove').addEventListener('click', () => {
       row.remove();
       refreshAllOpenModalFabs();
@@ -2427,13 +2550,15 @@
     const searchEl = document.getElementById('compPickerSearch');
     searchEl.value = '';
     delete cursorMap[searchEl.id];
-    renderCompPicker();
     document.getElementById('compPickerModal').classList.remove('hidden');
+    renderCompPicker(true);
     refreshAllOpenModalFabs();
   }
 
-  function renderCompPicker() {
+  function renderCompPicker(scrollToSelected = false) {
     const q = document.getElementById('compPickerSearch').value.trim().toLowerCase();
+    const currentId = (activeCompRowBtn?.dataset.compId || '').trim();
+    const currentName = (activeCompRowBtn?.dataset.compName || '').trim().toLowerCase();
     const matches = state.components
       .filter((c) => !q || `${c.name} ${c.notes} ${c.ingredients.map((i) => i.ingredientName).join(' ')}`.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -2444,19 +2569,32 @@
     } else {
       listEl.innerHTML = matches
         .map((c) => {
+          const isCurrent = (currentId && c.id === currentId) || (currentName && c.name.toLowerCase() === currentName);
           const preview = c.ingredients.map((i) => `${i.ingredientName} (${fmtNum(i.servingsUsed)})`).join(', ') || 'No ingredients yet';
           return `
-          <button type="button" class="picker-item-btn" data-pick-comp-id="${escHtml(c.id)}">
+          <button type="button" class="picker-item-btn ${isCurrent ? 'selected' : ''}" data-pick-comp-id="${escHtml(c.id)}">
             <div class="picker-item-main">
               <span class="picker-item-title">🧩 ${escHtml(c.name)}</span>
               <span class="picker-item-sub">${escHtml(preview)}</span>
             </div>
-            <span class="badge badge-info">${c.ingredients.length} ing</span>
+            <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
+              ${isCurrent ? `<span class="badge badge-ok">Current</span>` : ''}
+              <span class="badge badge-info">${c.ingredients.length} ing</span>
+            </div>
           </button>`;
         })
         .join('');
     }
-    refreshModalScrollFabs(document.getElementById('compPickerModal'));
+    const modalEl = document.getElementById('compPickerModal');
+    refreshModalScrollFabs(modalEl);
+    if (scrollToSelected === true) {
+      requestAnimationFrame(() => {
+        const selEl = listEl.querySelector('.picker-item-btn.selected');
+        if (selEl && typeof selEl.scrollIntoView === 'function') {
+          selEl.scrollIntoView({ block: 'center', behavior: 'auto' });
+        }
+      });
+    }
   }
 
   function openComponentModal(comp = null) {
@@ -2918,8 +3056,12 @@
           schedule: Array.isArray(parsed.schedule) ? parsed.schedule : [],
           extraItems: Array.isArray(parsed.extraItems) ? parsed.extraItems.map(normalizeExtra) : [],
           extraHistory: Array.isArray(parsed.extraHistory) ? parsed.extraHistory.map(normalizeExtraHistory) : [],
-          cookHistory: Array.isArray(parsed.cookHistory) ? parsed.cookHistory.slice(-25) : []
+          cookHistory: Array.isArray(parsed.cookHistory) ? parsed.cookHistory.slice(-25) : [],
+          shopChecked: parsed.shopChecked && typeof parsed.shopChecked === 'object' ? { ...parsed.shopChecked } : {},
+          shopPkgCounts: parsed.shopPkgCounts && typeof parsed.shopPkgCounts === 'object' ? { ...parsed.shopPkgCounts } : {}
         };
+        shopChecked = state.shopChecked;
+        shopPkgCounts = state.shopPkgCounts;
         saveState();
         applyThemeAndBg();
         renderAll();
@@ -3042,6 +3184,22 @@
     ['food', 'hh', 'extra'].forEach((kind) => {
       const selId = kind === 'food' ? 'foodStore' : kind === 'hh' ? 'hhStore' : 'extraStore';
       document.getElementById(selId).addEventListener('change', (e) => handleStoreSelectChange(kind, e.target));
+      const inp = document.getElementById(`${kind}NewStoreInput`);
+      if (inp) {
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitInlineNewStore(kind);
+          }
+        });
+      }
+    });
+
+    document.getElementById('settingsNewStoreInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('btnSettingsAddStore').click();
+      }
     });
 
     document.addEventListener('click', (e) => {
@@ -3135,8 +3293,9 @@
         shopPkgCounts[key] = (shopPkgCounts[key] || 1) + 1;
         if (key.startsWith('ext:')) {
           const ex = state.extraItems.find((x) => x.id === key.slice(4));
-          if (ex) { ex.qty = shopPkgCounts[key]; saveState(); }
+          if (ex) ex.qty = shopPkgCounts[key];
         }
+        saveState();
         renderShoppingList();
         return;
       }
@@ -3146,8 +3305,9 @@
         shopPkgCounts[key] = Math.max(1, (shopPkgCounts[key] || 1) - 1);
         if (key.startsWith('ext:')) {
           const ex = state.extraItems.find((x) => x.id === key.slice(4));
-          if (ex) { ex.qty = shopPkgCounts[key]; saveState(); }
+          if (ex) ex.qty = shopPkgCounts[key];
         }
+        saveState();
         renderShoppingList();
         return;
       }
@@ -3156,7 +3316,9 @@
     document.getElementById('shoppingListContainer').addEventListener('change', (e) => {
       const cb = e.target.closest('[data-shop-check]');
       if (!cb) return;
-      shopChecked[cb.dataset.shopCheck] = cb.checked;
+      if (cb.checked) shopChecked[cb.dataset.shopCheck] = true;
+      else delete shopChecked[cb.dataset.shopCheck];
+      saveState();
       renderShoppingList();
     });
 
@@ -3641,7 +3803,7 @@
     });
 
     // Select Component Picker events
-    document.getElementById('compPickerSearch').addEventListener('input', renderCompPicker);
+    document.getElementById('compPickerSearch').addEventListener('input', () => renderCompPicker(false));
     document.getElementById('compPickerList').addEventListener('click', (e) => {
       const itemBtn = e.target.closest('[data-pick-comp-id]');
       if (!itemBtn || !activeCompRowBtn) return;
@@ -3782,7 +3944,7 @@
     });
 
     // Select Ingredient Picker events
-    document.getElementById('ingPickerSearch').addEventListener('input', renderIngPicker);
+    document.getElementById('ingPickerSearch').addEventListener('input', () => renderIngPicker(false));
     document.getElementById('ingPickerCatPills').addEventListener('click', (e) => {
       const pill = e.target.closest('[data-ing-picker-cat]');
       if (!pill) return;
@@ -3871,6 +4033,21 @@
     });
     document.getElementById('btnScrollBottom').addEventListener('click', () => {
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+    });
+
+    // Delegated -/+ steppers on Pantry, Household, and Extra form modals
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-form-step]');
+      if (!btn) return;
+      const wrap = btn.closest('.qty-stepper');
+      const input = wrap ? wrap.querySelector('input[type="number"]') : null;
+      if (!input) return;
+      const delta = parseFloat(btn.dataset.formStep || '0');
+      const minVal = parseFloat(btn.dataset.stepMin ?? '0');
+      const current = toNum(input.value, minVal);
+      const next = Math.max(minVal, Math.round((current + delta) * 100) / 100);
+      input.value = fmtNum(next);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
     // Modal floating scroll buttons

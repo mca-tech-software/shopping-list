@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#166534" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Shopping List v14</title>
+  <title>Shopping List v15</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -29,7 +29,7 @@
   <header class="app-header">
     <div class="brand">
       <h1>Shopping List</h1>
-      <span class="version-pill" id="headerVersion">v14</span>
+      <span class="version-pill" id="headerVersion">v15</span>
     </div>
     <div class="header-actions">
       <button type="button" id="btnThemeToggle" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">🌙</button>
@@ -263,21 +263,37 @@
           <div class="form-grid-2">
             <div class="form-group">
               <label for="foodServingsPerPkg">Servings per Package (Restock Amt)</label>
-              <input type="number" id="foodServingsPerPkg" step="0.25" min="0.25" value="1" required />
+              <div class="qty-stepper form-qty-stepper" aria-label="Servings per Package">
+                <button type="button" class="qty-step-btn" data-form-step="-0.25" data-step-min="0.25" aria-label="Decrease Servings per Package">−</button>
+                <input type="number" id="foodServingsPerPkg" step="0.25" min="0.25" value="1" required />
+                <button type="button" class="qty-step-btn" data-form-step="0.25" data-step-min="0.25" aria-label="Increase Servings per Package">+</button>
+              </div>
             </div>
             <div class="form-group">
               <label for="foodCurrent">Current Servings</label>
-              <input type="number" id="foodCurrent" step="0.25" min="0" value="1" required />
+              <div class="qty-stepper form-qty-stepper" aria-label="Current Servings">
+                <button type="button" class="qty-step-btn" data-form-step="-0.25" data-step-min="0" aria-label="Decrease Current Servings">−</button>
+                <input type="number" id="foodCurrent" step="0.25" min="0" value="1" required />
+                <button type="button" class="qty-step-btn" data-form-step="0.25" data-step-min="0" aria-label="Increase Current Servings">+</button>
+              </div>
             </div>
           </div>
           <div class="form-grid-2">
             <div class="form-group">
               <label for="foodWarn">Warn Threshold (Yellow)</label>
-              <input type="number" id="foodWarn" step="0.25" min="0" value="1" required />
+              <div class="qty-stepper form-qty-stepper" aria-label="Warn Threshold">
+                <button type="button" class="qty-step-btn" data-form-step="-0.25" data-step-min="0" aria-label="Decrease Warn Threshold">−</button>
+                <input type="number" id="foodWarn" step="0.25" min="0" value="1" required />
+                <button type="button" class="qty-step-btn" data-form-step="0.25" data-step-min="0" aria-label="Increase Warn Threshold">+</button>
+              </div>
             </div>
             <div class="form-group">
               <label for="foodUrgent">Urgent Threshold (Red)</label>
-              <input type="number" id="foodUrgent" step="0.25" min="0" value="0" required />
+              <div class="qty-stepper form-qty-stepper" aria-label="Urgent Threshold">
+                <button type="button" class="qty-step-btn" data-form-step="-0.25" data-step-min="0" aria-label="Decrease Urgent Threshold">−</button>
+                <input type="number" id="foodUrgent" step="0.25" min="0" value="0" required />
+                <button type="button" class="qty-step-btn" data-form-step="0.25" data-step-min="0" aria-label="Increase Urgent Threshold">+</button>
+              </div>
             </div>
           </div>
           <div class="form-group">
@@ -367,21 +383,37 @@
               <div class="form-grid-2">
                 <div class="form-group">
                   <label for="hhCurrentQty">Current Qty on Hand</label>
-                  <input type="number" id="hhCurrentQty" step="0.5" min="0" value="1" />
+                  <div class="qty-stepper form-qty-stepper" aria-label="Current Qty on Hand">
+                <button type="button" class="qty-step-btn" data-form-step="-0.5" data-step-min="0" aria-label="Decrease Current Qty on Hand">−</button>
+                <input type="number" id="hhCurrentQty" step="0.5" min="0" value="1" />
+                <button type="button" class="qty-step-btn" data-form-step="0.5" data-step-min="0" aria-label="Increase Current Qty on Hand">+</button>
+              </div>
                 </div>
                 <div class="form-group">
                   <label for="hhQtyPerPkg">Qty per Package (Restock Amt)</label>
-                  <input type="number" id="hhQtyPerPkg" step="0.5" min="0.5" value="1" />
+                  <div class="qty-stepper form-qty-stepper" aria-label="Qty per Package">
+                <button type="button" class="qty-step-btn" data-form-step="-0.5" data-step-min="0.5" aria-label="Decrease Qty per Package">−</button>
+                <input type="number" id="hhQtyPerPkg" step="0.5" min="0.5" value="1" />
+                <button type="button" class="qty-step-btn" data-form-step="0.5" data-step-min="0.5" aria-label="Increase Qty per Package">+</button>
+              </div>
                 </div>
               </div>
               <div class="form-grid-2">
                 <div class="form-group">
                   <label for="hhWarn">Warn Threshold (Yellow)</label>
-                  <input type="number" id="hhWarn" step="0.5" min="0" value="1" />
+                  <div class="qty-stepper form-qty-stepper" aria-label="Warn Threshold">
+                <button type="button" class="qty-step-btn" data-form-step="-0.5" data-step-min="0" aria-label="Decrease Warn Threshold">−</button>
+                <input type="number" id="hhWarn" step="0.5" min="0" value="1" />
+                <button type="button" class="qty-step-btn" data-form-step="0.5" data-step-min="0" aria-label="Increase Warn Threshold">+</button>
+              </div>
                 </div>
                 <div class="form-group">
                   <label for="hhUrgent">Urgent Threshold (Red)</label>
-                  <input type="number" id="hhUrgent" step="0.5" min="0" value="0" />
+                  <div class="qty-stepper form-qty-stepper" aria-label="Urgent Threshold">
+                <button type="button" class="qty-step-btn" data-form-step="-0.5" data-step-min="0" aria-label="Decrease Urgent Threshold">−</button>
+                <input type="number" id="hhUrgent" step="0.5" min="0" value="0" />
+                <button type="button" class="qty-step-btn" data-form-step="0.5" data-step-min="0" aria-label="Increase Urgent Threshold">+</button>
+              </div>
                 </div>
               </div>
             </div>
@@ -397,7 +429,11 @@
               <div class="form-grid-2">
                 <div class="form-group">
                   <label for="hhIntervalMonths">Replace Every (Months)</label>
-                  <input type="number" id="hhIntervalMonths" step="1" min="1" value="3" />
+                  <div class="qty-stepper form-qty-stepper" aria-label="Replace Every Months">
+                <button type="button" class="qty-step-btn" data-form-step="-1" data-step-min="1" aria-label="Decrease Replace Every Months">−</button>
+                <input type="number" id="hhIntervalMonths" step="1" min="1" value="3" />
+                <button type="button" class="qty-step-btn" data-form-step="1" data-step-min="1" aria-label="Increase Replace Every Months">+</button>
+              </div>
                 </div>
                 <div class="form-group">
                   <label for="hhNextDueDate">Next Due Date</label>
@@ -406,7 +442,11 @@
               </div>
               <div class="form-group">
                 <label for="hhRemindDays">Remind Me Before Due (Days)</label>
+                <div class="qty-stepper form-qty-stepper" aria-label="Remind Days Before">
+                <button type="button" class="qty-step-btn" data-form-step="-1" data-step-min="0" aria-label="Decrease Remind Days Before">−</button>
                 <input type="number" id="hhRemindDays" step="1" min="0" value="7" />
+                <button type="button" class="qty-step-btn" data-form-step="1" data-step-min="0" aria-label="Increase Remind Days Before">+</button>
+              </div>
               </div>
             </div>
           </div>
@@ -566,7 +606,11 @@
           <div class="form-grid-2">
             <div class="form-group">
               <label for="extraQty">Packages / Qty</label>
-              <input type="number" id="extraQty" min="1" step="1" value="1" required />
+              <div class="qty-stepper form-qty-stepper" aria-label="Packages or Qty">
+                <button type="button" class="qty-step-btn" data-form-step="-1" data-step-min="1" aria-label="Decrease Packages or Qty">−</button>
+                <input type="number" id="extraQty" min="1" step="1" value="1" required />
+                <button type="button" class="qty-step-btn" data-form-step="1" data-step-min="1" aria-label="Increase Packages or Qty">+</button>
+              </div>
             </div>
             <div class="form-group">
               <label for="extraNotes">Notes</label>
@@ -624,7 +668,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h3>App Updates (Manual Only)</h3>
-          <p class="settings-note">Current version: <strong id="settingsVersionText">v14</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
+          <p class="settings-note">Current version: <strong id="settingsVersionText">v15</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="btnCheckUpdates" class="btn">Check for Updates</button>
             <span id="updateCheckStatus" class="settings-note"></span>
