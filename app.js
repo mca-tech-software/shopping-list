@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v18';
+  const APP_VERSION = 'v19';
   const STORAGE_KEY = 'shopping_list_pwa_v1';
   const ADD_NEW_STORE_VAL = '__ADD_NEW_STORE__';
   const ADD_NEW_CAT_VAL = '__ADD_NEW_CAT__';
@@ -1156,7 +1156,7 @@
               const alreadyOnList = activeKeys.has(`inv:${i.id}`);
               const stockTxt =
                 i.trackStock === false
-                  ? 'As Needed'
+                  ? `Have ${fmtNum(i.currentServings)} ${escHtml(i.unit || 'servings')} • As Needed`
                   : `Have ${fmtNum(i.currentServings)} ${escHtml(i.unit || 'servings')}`;
               const subParts = [escHtml(i.category || ''), stockTxt];
               if (i.packageSize) subParts.push(escHtml(i.packageSize));
@@ -1209,7 +1209,7 @@
               const alreadyOnList = activeKeys.has(`hh:${h.id}`);
               const stockTxt = h.trackStock
                 ? `Have ${fmtNum(h.currentQty)} ${escHtml(h.unit || 'items')}`
-                : 'As Needed';
+                : `Have ${fmtNum(h.currentQty)} ${escHtml(h.unit || 'items')} • As Needed`;
               const subParts = [escHtml(h.category || ''), stockTxt];
               if (h.hasSchedule && h.nextDueDate) subParts.push(`Due ${escHtml(h.nextDueDate)}`);
               if (h.modelSize) subParts.push(escHtml(h.modelSize));
@@ -1448,15 +1448,13 @@
 
             let subLine = '';
             if (e.type === 'inventory') {
-              if (!e.trackStock) {
-                subLine = `As Needed${e.packageSize ? ' • ' + escHtml(e.packageSize) : ''}`;
-              } else {
-                subLine = `Have ${fmtNum(e.currentQty)} ${escHtml(e.unit)}${e.packageSize ? ' • ' + escHtml(e.packageSize) : ''}`;
-              }
+              const parts = [`Have ${fmtNum(e.currentQty)} ${escHtml(e.unit)}`];
+              if (!e.trackStock) parts.push('As Needed');
+              if (e.packageSize) parts.push(escHtml(e.packageSize));
+              subLine = parts.join(' • ');
             } else if (e.type === 'household') {
-              const parts = [];
-              if (e.trackStock) parts.push(`Have ${fmtNum(e.currentQty)} ${escHtml(e.unit)}`);
-              else parts.push('As Needed');
+              const parts = [`Have ${fmtNum(e.currentQty)} ${escHtml(e.unit)}`];
+              if (!e.trackStock) parts.push('As Needed');
               if (e.hasSchedule && e.nextDueDate) parts.push(`${formatDuePhrase(e.daysUntil)} (${e.nextDueDate})`);
               if (e.packageSize) parts.push(escHtml(e.packageSize));
               subLine = parts.join(' • ') || 'Household item';
@@ -1470,16 +1468,12 @@
 
             let previewHtml = '';
             if (e.type === 'inventory') {
-              previewHtml = e.trackStock
-                ? `<span class="restock-preview">${pkgCount} × ${fmtNum(e.qtyPerPackage)} = +${fmtNum(totalAdd)} ${escHtml(e.unit)}</span>${removeManualBtn}`
-                : `<span class="restock-preview">Qty: ${pkgCount}</span>${removeManualBtn}`;
+              previewHtml = `<span class="restock-preview">${pkgCount} × ${fmtNum(e.qtyPerPackage)} = +${fmtNum(totalAdd)} ${escHtml(e.unit)}</span>${removeManualBtn}`;
             } else if (e.type === 'household') {
-              if (e.trackStock) {
-                previewHtml = `<span class="restock-preview">${pkgCount} × ${fmtNum(e.qtyPerPackage)} = +${fmtNum(totalAdd)} ${escHtml(e.unit)}</span>${removeManualBtn}`;
-              } else if (e.needsBuyForDue) {
+              if (!e.trackStock && e.needsBuyForDue) {
                 previewHtml = `<span class="restock-preview">Advances +${e.intervalMonths} mo</span>`;
               } else {
-                previewHtml = `<span class="restock-preview">Qty: ${pkgCount}</span>${removeManualBtn}`;
+                previewHtml = `<span class="restock-preview">${pkgCount} × ${fmtNum(e.qtyPerPackage)} = +${fmtNum(totalAdd)} ${escHtml(e.unit)}</span>${removeManualBtn}`;
               }
             } else {
               previewHtml = `<span class="restock-preview">Qty: ${pkgCount}</span><button type="button" class="btn btn-secondary btn-sm" data-extra-edit="${escHtml(e.id)}">Edit</button>`;
@@ -1555,11 +1549,9 @@
       if (e.type === 'inventory') {
         const item = state.inventory.find((i) => i.id === e.id);
         if (item) {
-          if (item.trackStock !== false) {
-            const added = Math.round(pkgCount * item.servingsPerPackage * 100) / 100;
-            item.currentServings = Math.round((item.currentServings + added) * 100) / 100;
-            undoSnap.invChanges.push({ id: item.id, added });
-          }
+          const added = Math.round(pkgCount * item.servingsPerPackage * 100) / 100;
+          item.currentServings = Math.round((item.currentServings + added) * 100) / 100;
+          undoSnap.invChanges.push({ id: item.id, added });
           invCount++;
         }
       } else if (e.type === 'household') {
@@ -1567,13 +1559,13 @@
         if (h) {
           const prevQty = h.currentQty;
           const prevNextDueDate = h.nextDueDate;
-          if (h.trackStock) {
+          if (!h.trackStock && e.needsBuyForDue && h.hasSchedule && h.nextDueDate) {
+            h.nextDueDate = addMonthsIso(h.nextDueDate, h.intervalMonths);
+            undoSnap.hhChanges.push({ id: h.id, added: 0, prevQty, prevNextDueDate, mode: 'date' });
+          } else {
             const added = Math.round(pkgCount * h.qtyPerPackage * 100) / 100;
             h.currentQty = Math.round((h.currentQty + added) * 100) / 100;
             undoSnap.hhChanges.push({ id: h.id, added, prevQty, prevNextDueDate, mode: 'stock' });
-          } else if (e.needsBuyForDue && h.hasSchedule && h.nextDueDate) {
-            h.nextDueDate = addMonthsIso(h.nextDueDate, h.intervalMonths);
-            undoSnap.hhChanges.push({ id: h.id, added: 0, prevQty, prevNextDueDate, mode: 'date' });
           }
           hhCount++;
         }
@@ -1643,7 +1635,13 @@
     const catSel = document.getElementById('invCategoryFilter');
     const curCat = catSel.value || 'all';
     const cats = getAllPantryCategories();
-    catSel.innerHTML = `<option value="all">All Categories</option>` + cats.map((c) => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+    const catCounts = {};
+    state.inventory.forEach((i) => {
+      if (i.category) catCounts[i.category] = (catCounts[i.category] || 0) + 1;
+    });
+    catSel.innerHTML =
+      `<option value="all">All Categories (${state.inventory.length})</option>` +
+      cats.map((c) => `<option value="${escHtml(c)}">${escHtml(c)} (${catCounts[c] || 0})</option>`).join('');
     catSel.value = cats.includes(curCat) ? curCat : 'all';
   }
 
@@ -1664,9 +1662,15 @@
         if (statusF === 'urgent' && st !== 'urgent') return false;
         if (statusF === 'ok' && st !== 'ok') return false;
         if (statusF === 'as_needed' && st !== 'as_needed') return false;
+        if (statusF === 'as_needed_low' && !(st === 'as_needed' && item.currentServings <= 1)) return false;
         return true;
       })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => {
+        if (statusF === 'as_needed_low' && a.currentServings !== b.currentServings) {
+          return a.currentServings - b.currentServings;
+        }
+        return a.name.localeCompare(b.name);
+      });
 
     const container = document.getElementById('inventoryContainer');
     if (!list.length) {
@@ -1694,14 +1698,12 @@
               <span>• Warn ≤ ${fmtNum(item.warnThreshold)}</span>
               <span>• Urgent ≤ ${fmtNum(item.urgentThreshold)}</span>
             </div>`
-          : `<div class="card-meta"><span>Occasional use • No low-stock alerts</span></div>`;
-        const stepperHtml = isTracked
-          ? `<div class="stepper">
-               <button type="button" class="step-btn" data-inv-dec="${escHtml(item.id)}" aria-label="Decrease">−</button>
-               <span class="step-val">${fmtNum(item.currentServings)} ${escHtml(unit)}</span>
-               <button type="button" class="step-btn" data-inv-inc="${escHtml(item.id)}" aria-label="Increase">+</button>
-             </div>`
-          : `<span></span>`;
+          : `<div class="card-meta"><span>Restock: +${fmtNum(item.servingsPerPackage)} ${escHtml(unit)}/pkg</span><span>• No low-stock alerts</span></div>`;
+        const stepperHtml = `<div class="stepper">
+             <button type="button" class="step-btn" data-inv-dec="${escHtml(item.id)}" aria-label="Decrease">−</button>
+             <span class="step-val">${fmtNum(item.currentServings)} ${escHtml(unit)}</span>
+             <button type="button" class="step-btn" data-inv-inc="${escHtml(item.id)}" aria-label="Increase">+</button>
+           </div>`;
         return `
           <div class="card ${cardCls}">
             <div class="card-header">
@@ -1736,7 +1738,13 @@
     const catSel = document.getElementById('hhCategoryFilter');
     const curCat = catSel.value || 'all';
     const cats = getAllHouseholdCategories();
-    catSel.innerHTML = `<option value="all">All Categories</option>` + cats.map((c) => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+    const catCounts = {};
+    state.household.forEach((h) => {
+      if (h.category) catCounts[h.category] = (catCounts[h.category] || 0) + 1;
+    });
+    catSel.innerHTML =
+      `<option value="all">All Categories (${state.household.length})</option>` +
+      cats.map((c) => `<option value="${escHtml(c)}">${escHtml(c)} (${catCounts[c] || 0})</option>`).join('');
     catSel.value = cats.includes(curCat) ? curCat : 'all';
   }
 
@@ -1756,10 +1764,22 @@
         if (statusF === 'warn' && info.overall !== 'warn') return false;
         if (statusF === 'urgent' && info.overall !== 'urgent') return false;
         if (statusF === 'ok' && info.overall !== 'ok') return false;
+        if (statusF === 'due_soon' && !(info.dueState === 'overdue' || info.dueState === 'soon')) return false;
+        if (statusF === 'as_needed' && h.trackStock) return false;
+        if (statusF === 'as_needed_low' && !(!h.trackStock && h.currentQty <= 1)) return false;
         if (statusF === 'scheduled' && !h.hasSchedule) return false;
         return true;
       })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => {
+        if (statusF === 'due_soon') {
+          const da = getHouseholdStatusInfo(a).daysUntil ?? 9999;
+          const db = getHouseholdStatusInfo(b).daysUntil ?? 9999;
+          if (da !== db) return da - db;
+        } else if (statusF === 'as_needed_low' && a.currentQty !== b.currentQty) {
+          return a.currentQty - b.currentQty;
+        }
+        return a.name.localeCompare(b.name);
+      });
 
     const container = document.getElementById('householdContainer');
     if (!list.length) {
@@ -1787,15 +1807,13 @@
           : '';
         const stockLine = h.trackStock
           ? `<div class="card-meta"><span>Restock: +${fmtNum(h.qtyPerPackage)} ${escHtml(unit)}/pkg</span><span>• Warn ≤ ${fmtNum(h.warnThreshold)}</span><span>• Urgent ≤ ${fmtNum(h.urgentThreshold)}</span></div>`
-          : `<div class="card-meta"><span>Buy as needed on schedule</span></div>`;
+          : `<div class="card-meta"><span>Restock: +${fmtNum(h.qtyPerPackage)} ${escHtml(unit)}/pkg</span><span>• ${h.hasSchedule ? 'Buy as needed on schedule' : 'No low-stock alerts'}</span></div>`;
 
-        const stepperHtml = h.trackStock
-          ? `<div class="stepper">
-               <button type="button" class="step-btn" data-hh-dec="${escHtml(h.id)}" aria-label="Decrease">−</button>
-               <span class="step-val">${fmtNum(h.currentQty)} ${escHtml(unit)}</span>
-               <button type="button" class="step-btn" data-hh-inc="${escHtml(h.id)}" aria-label="Increase">+</button>
-             </div>`
-          : `<span></span>`;
+        const stepperHtml = `<div class="stepper">
+             <button type="button" class="step-btn" data-hh-dec="${escHtml(h.id)}" aria-label="Decrease">−</button>
+             <span class="step-val">${fmtNum(h.currentQty)} ${escHtml(unit)}</span>
+             <button type="button" class="step-btn" data-hh-inc="${escHtml(h.id)}" aria-label="Increase">+</button>
+           </div>`;
 
         const replaceBtn = h.hasSchedule && h.nextDueDate
           ? `<button type="button" class="btn btn-sm" data-hh-replace="${escHtml(h.id)}">✓ Replaced</button>`
@@ -2755,8 +2773,9 @@
     const isTracked = document.getElementById('foodModeTrack').checked;
     document.getElementById('foodModeTrackLabel').classList.toggle('active', isTracked);
     document.getElementById('foodModeAsNeededLabel').classList.toggle('active', !isTracked);
-    document.getElementById('foodStockFields').classList.toggle('hidden', !isTracked);
-    ['foodServingsPerPkg', 'foodCurrent', 'foodWarn', 'foodUrgent'].forEach((id) => {
+    const threshEl = document.getElementById('foodThresholdFields');
+    if (threshEl) threshEl.classList.toggle('hidden', !isTracked);
+    ['foodWarn', 'foodUrgent'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.required = isTracked;
     });
@@ -2773,7 +2792,8 @@
   function syncHouseholdModalToggles() {
     const trackStock = document.getElementById('hhTrackStock').checked;
     const hasSched = document.getElementById('hhHasSchedule').checked;
-    document.getElementById('hhStockFields').classList.toggle('hidden', !trackStock);
+    const threshEl = document.getElementById('hhThresholdFields');
+    if (threshEl) threshEl.classList.toggle('hidden', !trackStock);
     document.getElementById('hhScheduleFields').classList.toggle('hidden', !hasSched);
     if (hasSched && !document.getElementById('hhNextDueDate').value) {
       recalcHouseholdDueDateFromInterval();
@@ -2822,7 +2842,7 @@
     extraInvSel = {};
     extraHhSel = {};
     document.getElementById('extraForm').reset();
-    document.getElementById('extraModalTitle').textContent = ex ? 'Edit Extra Shopping Item' : 'Add Extra Shopping Item';
+    document.getElementById('extraModalTitle').textContent = ex ? 'Edit Item' : 'Add Items';
     document.getElementById('btnSaveExtra').textContent = ex ? 'Save Changes' : 'Add to List';
     document.getElementById('extraId').value = ex ? ex.id : '';
     document.getElementById('extraName').value = ex ? ex.name : '';

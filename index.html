@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#166534" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Shopping List v18</title>
+  <title>Shopping List v19</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -29,7 +29,7 @@
   <header class="app-header">
     <div class="brand">
       <h1>Shopping List</h1>
-      <span class="version-pill" id="headerVersion">v18</span>
+      <span class="version-pill" id="headerVersion">v19</span>
     </div>
     <div class="header-actions">
       <button type="button" id="btnThemeToggle" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">🌙</button>
@@ -62,7 +62,7 @@
     <!-- TAB 1: SHOPPING LIST -->
     <section id="tab-shopping" class="tab-panel">
       <div class="toolbar">
-        <button type="button" id="btnAddExtra" class="btn">+ Add Extra Item</button>
+        <button type="button" id="btnAddExtra" class="btn">+ Items</button>
         <button type="button" id="btnRestockChecked" class="btn btn-secondary">✅ Restock Checked Items (<span id="checkedCount">0</span>)</button>
       </div>
       <div id="storeFilterPills" class="pill-row"></div>
@@ -88,6 +88,7 @@
             <option value="urgent">Urgent Only</option>
             <option value="ok">In Stock</option>
             <option value="as_needed">As Needed</option>
+            <option value="as_needed_low">As Needed (≤ 1)</option>
           </select>
         </div>
       </div>
@@ -119,6 +120,9 @@
               <option value="warn">Warning</option>
               <option value="urgent">Urgent Only</option>
               <option value="ok">In Stock</option>
+              <option value="due_soon">Due Soon / Overdue</option>
+              <option value="as_needed">As Needed</option>
+              <option value="as_needed_low">As Needed (≤ 1)</option>
               <option value="scheduled">Recurring Schedule Only</option>
             </select>
           </div>
@@ -307,7 +311,7 @@
                   </div>
                 </div>
               </div>
-              <div class="form-grid-2">
+              <div id="foodThresholdFields" class="form-grid-2">
                 <div class="form-group">
                   <label for="foodWarn">Warn Threshold (Yellow)</label>
                   <div class="qty-stepper form-qty-stepper" aria-label="Warn Threshold">
@@ -439,7 +443,7 @@
               </div>
                 </div>
               </div>
-              <div class="form-grid-2">
+              <div id="hhThresholdFields" class="form-grid-2">
                 <div class="form-group">
                   <label for="hhWarn">Warn Threshold (Yellow)</label>
                   <div class="qty-stepper form-qty-stepper" aria-label="Warn Threshold">
@@ -607,7 +611,7 @@
   <div id="extraModal" class="modal-backdrop hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="extraModalTitle">
       <div class="modal-header">
-        <h2 id="extraModalTitle">Add Extra Shopping Item</h2>
+        <h2 id="extraModalTitle">Add Items</h2>
         <button type="button" class="icon-btn" data-close-modal="extraModal" aria-label="Close">✕</button>
       </div>
       <form id="extraForm">
@@ -735,7 +739,7 @@
       <div class="modal-body">
         <div class="settings-section">
           <h3>App Updates (Manual Only)</h3>
-          <p class="settings-note">Current version: <strong id="settingsVersionText">v18</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
+          <p class="settings-note">Current version: <strong id="settingsVersionText">v19</strong>. Updates never install automatically—tap below to check GitHub Pages.</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="btnCheckUpdates" class="btn">Check for Updates</button>
             <span id="updateCheckStatus" class="settings-note"></span>
